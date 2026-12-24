@@ -10,6 +10,7 @@ import {
   PendingActionBadge,
   formatTicketDateTime,
 } from './MovementInfographic';
+import { isSessionInvolvedInTicket } from '../services/workflowTasks';
 
 interface TrackTicketViewProps {
   tickets: MovementTicket[];
@@ -52,22 +53,33 @@ export const TrackTicketView: React.FC<TrackTicketViewProps> = ({
     onClearFocusTicket?.();
   }, [focusTicket, tickets, onClearFocusTicket]);
 
+  const visibleBaseTickets =
+    session.role === 'admin'
+      ? tickets
+      : tickets.filter((tk) => isSessionInvolvedInTicket(session, tk, stores));
+
   const searchResult =
-    matchedIds === null ? null : tickets.filter((tk) => matchedIds.includes(tk.id));
+    matchedIds === null
+      ? [...visibleBaseTickets].sort(
+          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        )
+      : tickets.filter((tk) => matchedIds.includes(tk.id));
   const qrTicket = qrTicketId ? tickets.find((tk) => tk.id === qrTicketId) || null : null;
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     if (!query.trim()) {
-      setMatchedIds([]);
+      setMatchedIds(null);
       return;
     }
     const q = query.toLowerCase();
-    const results = tickets.filter(
+    const results = visibleBaseTickets.filter(
       (tk) =>
         tk.ticketNumber.toLowerCase().includes(q) ||
         tk.origin.toLowerCase().includes(q) ||
         tk.destination.toLowerCase().includes(q) ||
+        (tk.originFacilitatingStore && tk.originFacilitatingStore.toLowerCase().includes(q)) ||
+        (tk.destFacilitatingStore && tk.destFacilitatingStore.toLowerCase().includes(q)) ||
         (tk.store && tk.store.toLowerCase().includes(q))
     );
     setMatchedIds(results.map((r) => r.id));
@@ -109,10 +121,18 @@ export const TrackTicketView: React.FC<TrackTicketViewProps> = ({
         {searchResult !== null && (
           <div className="pt-6 border-t border-slate-200 space-y-4">
             <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider">
-              Search Results ({searchResult.length})
+              {matchedIds === null
+                ? session.role === 'admin'
+                  ? `All Tickets (${searchResult.length})`
+                  : `My Tickets & Pending Status (${searchResult.length})`
+                : `Search Results (${searchResult.length})`}
             </h3>
             {searchResult.length === 0 ? (
-              <p className="text-sm text-slate-500">No tickets found matching your query.</p>
+              <p className="text-sm text-slate-500">
+                {matchedIds === null
+                  ? 'No tickets or movements found for your account yet.'
+                  : 'No tickets found matching your query.'}
+              </p>
             ) : (
               <div className="grid grid-cols-1 gap-4">
                 {searchResult.map((tk) => (
@@ -182,6 +202,7 @@ export const TrackTicketView: React.FC<TrackTicketViewProps> = ({
                     <TicketTasksPanel
                       ticket={tk}
                       session={session}
+                      stores={stores}
                       onConfirmTask={onConfirmTask}
                       onCancelTicket={onCancelTicket}
                       onReopenTicket={onReopenTicket}

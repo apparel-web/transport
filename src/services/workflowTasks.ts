@@ -3,11 +3,36 @@ import {
   TicketTaskKey,
   TaskConfirmation,
   UserSession,
+  StoreItem,
 } from '../types';
 import { normalizeEmpNumber } from './authService';
 
 function normText(value?: string): string {
   return String(value ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function normCompact(value?: string): string {
+  return String(value ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\u0600-\u06FF]+/g, '');
+}
+
+function collectSessionStoreCandidates(session: UserSession): string[] {
+  const candidates: string[] = [];
+  if (session.store?.trim()) candidates.push(session.store.trim());
+  if (session.location?.trim()) candidates.push(session.location.trim());
+  if (session.sheetDetails) {
+    Object.entries(session.sheetDetails).forEach(([k, v]) => {
+      if (
+        typeof v === 'string' &&
+        v.trim() &&
+        /store|location|branch|outlet|site|mall|showroom/i.test(k)
+      ) {
+        candidates.push(v.trim());
+      }
+    });
+  }
+  return Array.from(new Set(candidates));
 }
 
 export function getTicketFacStores(ticket: MovementTicket): {
@@ -34,16 +59,53 @@ export function getTicketFacStores(ticket: MovementTicket): {
 }
 
 /**
- * Checks whether the logged-in user belongs to a given store / location.
+ * Checks whether the logged-in user belongs to a given store / location,
+ * including Store Contacts catalog (Brand + Store Location -> Store Name) and Excel sheetDetails.
  */
-export function doesSessionMatchStore(session: UserSession, targetStore?: string): boolean {
+export function doesSessionMatchStore(
+  session: UserSession,
+  targetStore?: string,
+  stores?: StoreItem[]
+): boolean {
   const target = normText(targetStore);
   if (!target) return false;
-  const userStore = normText(session.store);
-  const userLocation = normText(session.location);
+  const targetCompact = normCompact(targetStore);
 
-  if (userStore && userStore === target) return true;
-  if (userLocation && userLocation === target) return true;
+  const candidates = collectSessionStoreCandidates(session);
+  for (const cand of candidates) {
+    if (normText(cand) === target) return true;
+    if (targetCompact && normCompact(cand) === targetCompact) return true;
+  }
+
+  if (stores && stores.length > 0) {
+    const matchedCatalog = stores.find(
+      (s) =>
+        normText(s.name) === target ||
+        (targetCompact && normCompact(s.name) === targetCompact)
+    );
+    if (matchedCatalog) {
+      const catLoc = normText(matchedCatalog.storeLocation);
+      const catBrand = normText(matchedCatalog.brand);
+      const catCode = normText(matchedCatalog.code);
+      const userStore = normText(session.store);
+      const userLoc = normText(session.location);
+
+      if (catCode && candidates.some((c) => normText(c) === catCode)) {
+        return true;
+      }
+      if (catLoc) {
+        const hasLocMatch = candidates.some((c) => normText(c) === catLoc);
+        if (hasLocMatch) {
+          if (!catBrand || !userStore || userStore === catBrand || userStore === target || userLoc === target) {
+            return true;
+          }
+          const hasBrandMatch = candidates.some((c) => normText(c) === catBrand);
+          if (hasBrandMatch) return true;
+        }
+      }
+    }
+  }
+
   return false;
 }
 
@@ -64,7 +126,11 @@ export function isSessionAssignedDriver(session: UserSession, ticket: MovementTi
   return false;
 }
 
-export function isSessionOriginOwner(session: UserSession, ticket: MovementTicket): boolean {
+export function isSessionOriginOwner(
+  session: UserSession,
+  ticket: MovementTicket,
+  stores?: StoreItem[]
+): boolean {
   const empKey = normalizeEmpNumber(session.employeeId);
   if (
     ticket.createdByEmployeeId &&
@@ -81,10 +147,14 @@ export function isSessionOriginOwner(session: UserSession, ticket: MovementTicke
   ) {
     return true;
   }
-  return doesSessionMatchStore(session, ticket.origin);
+  return doesSessionMatchStore(session, ticket.origin, stores);
 }
 
-export function isSessionOriginFacOwner(session: UserSession, ticket: MovementTicket): boolean {
+export function isSessionOriginFacOwner(
+  session: UserSession,
+  ticket: MovementTicket,
+  stores?: StoreItem[]
+): boolean {
   const { originFac } = getTicketFacStores(ticket);
   if (!originFac) return false;
   if (
@@ -93,10 +163,14 @@ export function isSessionOriginFacOwner(session: UserSession, ticket: MovementTi
   ) {
     return true;
   }
-  return doesSessionMatchStore(session, originFac);
+  return doesSessionMatchStore(session, originFac, stores);
 }
 
-export function isSessionDestFacOwner(session: UserSession, ticket: MovementTicket): boolean {
+export function isSessionDestFacOwner(
+  session: UserSession,
+  ticket: MovementTicket,
+  stores?: StoreItem[]
+): boolean {
   const { destFac } = getTicketFacStores(ticket);
   if (!destFac) return false;
   if (
@@ -105,30 +179,38 @@ export function isSessionDestFacOwner(session: UserSession, ticket: MovementTick
   ) {
     return true;
   }
-  return doesSessionMatchStore(session, destFac);
+  return doesSessionMatchStore(session, destFac, stores);
 }
 
-export function isSessionDestinationOwner(session: UserSession, ticket: MovementTicket): boolean {
+export function isSessionDestinationOwner(
+  session: UserSession,
+  ticket: MovementTicket,
+  stores?: StoreItem[]
+): boolean {
   if (
     ticket.destinationEmployee?.employeeId &&
     normalizeEmpNumber(ticket.destinationEmployee.employeeId) === normalizeEmpNumber(session.employeeId)
   ) {
     return true;
   }
-  return doesSessionMatchStore(session, ticket.destination);
+  return doesSessionMatchStore(session, ticket.destination, stores);
 }
 
 /**
  * Checks if a user is involved in a ticket in ANY capacity (for visibility & all_involved notifications).
  */
-export function isSessionInvolvedInTicket(session: UserSession, ticket: MovementTicket): boolean {
+export function isSessionInvolvedInTicket(
+  session: UserSession,
+  ticket: MovementTicket,
+  stores?: StoreItem[]
+): boolean {
   if (session.role === 'admin') return true;
   return (
-    isSessionOriginOwner(session, ticket) ||
-    isSessionOriginFacOwner(session, ticket) ||
+    isSessionOriginOwner(session, ticket, stores) ||
+    isSessionOriginFacOwner(session, ticket, stores) ||
     isSessionAssignedDriver(session, ticket) ||
-    isSessionDestFacOwner(session, ticket) ||
-    isSessionDestinationOwner(session, ticket)
+    isSessionDestFacOwner(session, ticket, stores) ||
+    isSessionDestinationOwner(session, ticket, stores)
   );
 }
 
@@ -138,7 +220,8 @@ export function isSessionInvolvedInTicket(session: UserSession, ticket: Movement
 export function canSessionConfirmTask(
   session: UserSession,
   ticket: MovementTicket,
-  taskKey: TicketTaskKey
+  taskKey: TicketTaskKey,
+  stores?: StoreItem[]
 ): boolean {
   if (
     ticket.status === 'rejected' ||
@@ -151,13 +234,13 @@ export function canSessionConfirmTask(
   const { originFac } = getTicketFacStores(ticket);
   switch (taskKey) {
     case 'originFacReceived':
-      return isSessionOriginFacOwner(session, ticket);
+      return isSessionOriginFacOwner(session, ticket, stores);
     case 'pickupStoreConfirmed':
       if (!ticket.assignedDriver) return false;
-      // When Origin Fac. Store is involved, Origin Fac. Store hands over to Driver; otherwise Origin Store does
+      // When Origin Fac. Store is involved, Origin Fac. Store confirms collection; otherwise Origin Store does
       return originFac
-        ? isSessionOriginFacOwner(session, ticket)
-        : isSessionOriginOwner(session, ticket);
+        ? isSessionOriginFacOwner(session, ticket, stores)
+        : isSessionOriginOwner(session, ticket, stores);
     case 'pickupDriverConfirmed':
       if (!ticket.assignedDriver) return false;
       return isSessionAssignedDriver(session, ticket);
@@ -165,11 +248,11 @@ export function canSessionConfirmTask(
       if (!ticket.assignedDriver) return false;
       return isSessionAssignedDriver(session, ticket);
     case 'destFacReceived':
-      return isSessionDestFacOwner(session, ticket);
+      return isSessionDestFacOwner(session, ticket, stores);
     case 'destFacDeliveredToFinal':
-      return isSessionDestFacOwner(session, ticket);
+      return isSessionDestFacOwner(session, ticket, stores);
     case 'destFinalReceived':
-      return isSessionDestinationOwner(session, ticket);
+      return isSessionDestinationOwner(session, ticket, stores);
     default:
       return false;
   }
@@ -178,7 +261,11 @@ export function canSessionConfirmTask(
 /**
  * Only the Origin Store owner can cancel an open shipment.
  */
-export function canSessionCancelTicket(session: UserSession, ticket: MovementTicket): boolean {
+export function canSessionCancelTicket(
+  session: UserSession,
+  ticket: MovementTicket,
+  stores?: StoreItem[]
+): boolean {
   if (
     ticket.status === 'completed' ||
     ticket.workflowStage === 'closed' ||
@@ -187,20 +274,29 @@ export function canSessionCancelTicket(session: UserSession, ticket: MovementTic
   ) {
     return false;
   }
-  return isSessionOriginOwner(session, ticket);
+  return isSessionOriginOwner(session, ticket, stores);
 }
 
 /**
  * Only the Origin Store owner can re-open a cancelled shipment.
  */
-export function canSessionReopenTicket(session: UserSession, ticket: MovementTicket): boolean {
+export function canSessionReopenTicket(
+  session: UserSession,
+  ticket: MovementTicket,
+  stores?: StoreItem[]
+): boolean {
   if (ticket.status !== 'cancelled') return false;
-  return isSessionOriginOwner(session, ticket);
+  return isSessionOriginOwner(session, ticket, stores);
 }
 
 export interface WorkflowTaskView {
   key: TicketTaskKey | 'assign_driver';
-  group: 'Origin Handover' | 'Driver Assignment' | 'Physical Goods Collection' | 'Facilitating Store Delivery' | 'Delivery Confirmation';
+  group:
+    | 'Origin Handover'
+    | 'Driver Assignment'
+    | 'Physical Goods Collection'
+    | 'Facilitating Store Delivery'
+    | 'Delivery Confirmation';
   title: string;
   ownerRole: string;
   ownerLabel: string;
@@ -217,7 +313,8 @@ export interface WorkflowTaskView {
  */
 export function getTicketWorkflowTasks(
   ticket: MovementTicket,
-  session: UserSession
+  session: UserSession,
+  stores?: StoreItem[]
 ): WorkflowTaskView[] {
   const { originFac, destFac } = getTicketFacStores(ticket);
   const c = ticket.taskConfirmations || {};
@@ -243,14 +340,14 @@ export function getTicketWorkflowTasks(
       group: 'Origin Handover',
       title: done
         ? 'Received at Facilitating Store (Origin)'
-        : 'Receive at Facilitating Store (Origin)',
+        : 'Receive Goods at Facilitating Store (Origin)',
       ownerRole: 'Facilitating Store (Origin)',
       ownerLabel: originFac,
-      actionLabel: 'Confirm Goods Receipt',
-      notePlaceholder: 'Optional note / carton condition...',
+      actionLabel: 'Okay / Approve Receipt',
+      notePlaceholder: 'Add remarks / carton condition...',
       isCompleted: done,
       isUnlocked: isActive && !done,
-      canAct: isActive && !done && canSessionConfirmTask(session, ticket, 'originFacReceived'),
+      canAct: isActive && !done && canSessionConfirmTask(session, ticket, 'originFacReceived', stores),
       confirmation:
         c.originFacReceived ||
         (ticket.originHandover
@@ -268,10 +365,10 @@ export function getTicketWorkflowTasks(
   tasks.push({
     key: 'assign_driver',
     group: 'Driver Assignment',
-    title: hasDriver ? `Driver Assigned — ${ticket.assignedDriver}` : 'Assign Driver',
+    title: hasDriver ? `Driver Assigned — ${ticket.assignedDriver}` : 'Assign Driver (Admin)',
     ownerRole: 'Admin',
     ownerLabel: 'Admin',
-    actionLabel: 'Assign Driver (Admin)',
+    actionLabel: 'Assign Driver',
     notePlaceholder: '',
     isCompleted: hasDriver,
     isUnlocked: isActive && !hasDriver,
@@ -285,7 +382,7 @@ export function getTicketWorkflowTasks(
       : undefined,
   });
 
-  // 3. Dual Confirmation: Physical Goods Collection (opens as soon as driver is assigned)
+  // 3. Dual Confirmation: Physical Goods Collection (opens as soon as Driver is assigned)
   const pickupStoreOwnerRole = originFac ? 'Facilitating Store (Origin)' : 'Origin Store';
   const pickupStoreOwnerLabel = originFac || ticket.origin;
   const storePickupDone = Boolean(c.pickupStoreConfirmed?.confirmed);
@@ -294,40 +391,42 @@ export function getTicketWorkflowTasks(
   tasks.push({
     key: 'pickupStoreConfirmed',
     group: 'Physical Goods Collection',
-    title: storePickupDone ? 'Goods Collected by Driver' : 'Confirm Driver Collection',
+    title: storePickupDone
+      ? 'Goods Collected by Driver (Confirmed)'
+      : 'Goods Collected by Driver',
     ownerRole: pickupStoreOwnerRole,
     ownerLabel: pickupStoreOwnerLabel,
-    actionLabel: 'Confirm Goods Collection',
-    notePlaceholder: 'Remarks / seal / carton note...',
+    actionLabel: 'Okay / Confirm Goods Collected by Driver',
+    notePlaceholder: 'Add collection remarks / notes...',
     isCompleted: storePickupDone,
     isUnlocked: isActive && hasDriver && !storePickupDone,
     canAct:
       isActive &&
       hasDriver &&
       !storePickupDone &&
-      canSessionConfirmTask(session, ticket, 'pickupStoreConfirmed'),
+      canSessionConfirmTask(session, ticket, 'pickupStoreConfirmed', stores),
     confirmation: c.pickupStoreConfirmed,
   });
 
   tasks.push({
     key: 'pickupDriverConfirmed',
     group: 'Physical Goods Collection',
-    title: driverPickupDone ? 'Goods Received by Driver' : 'Confirm Goods Pickup',
+    title: driverPickupDone ? 'Goods Received by Driver (Confirmed)' : 'Goods Received (Driver)',
     ownerRole: 'Driver',
     ownerLabel: ticket.assignedDriver || 'Driver not assigned',
-    actionLabel: 'Confirm Goods Pickup',
-    notePlaceholder: 'Driver pickup note / remarks...',
+    actionLabel: 'Okay / Confirm Goods Received',
+    notePlaceholder: 'Add driver pickup remarks / notes...',
     isCompleted: driverPickupDone,
     isUnlocked: isActive && hasDriver && !driverPickupDone,
     canAct:
       isActive &&
       hasDriver &&
       !driverPickupDone &&
-      canSessionConfirmTask(session, ticket, 'pickupDriverConfirmed'),
+      canSessionConfirmTask(session, ticket, 'pickupDriverConfirmed', stores),
     confirmation: c.pickupDriverConfirmed,
   });
 
-  // 4. Delivery Tasks (with or without Destination Facilitating Store)
+  // 4. Delivery Tasks (Branch A: with Destination Facilitating Store, Branch B: Direct)
   const driverDelivDone = Boolean(c.driverDelivered?.confirmed);
   const destFinalDone = Boolean(c.destFinalReceived?.confirmed || isClosed);
 
@@ -340,18 +439,18 @@ export function getTicketWorkflowTasks(
       group: 'Facilitating Store Delivery',
       title: driverDelivDone
         ? `Goods Delivered to ${destFac}`
-        : `Deliver Goods to ${destFac}`,
+        : `Goods Delivered to Facilitating Store (${destFac})`,
       ownerRole: 'Driver',
       ownerLabel: ticket.assignedDriver || 'Driver not assigned',
-      actionLabel: 'Confirm Goods Delivery',
-      notePlaceholder: 'Driver delivery note / remarks...',
+      actionLabel: 'Okay / Confirm Goods Delivered',
+      notePlaceholder: 'Add driver delivery remarks / notes...',
       isCompleted: driverDelivDone,
       isUnlocked: isActive && pickupAnyConfirmed && !driverDelivDone,
       canAct:
         isActive &&
         pickupAnyConfirmed &&
         !driverDelivDone &&
-        canSessionConfirmTask(session, ticket, 'driverDelivered'),
+        canSessionConfirmTask(session, ticket, 'driverDelivered', stores),
       confirmation: c.driverDelivered,
     });
 
@@ -359,19 +458,19 @@ export function getTicketWorkflowTasks(
       key: 'destFacReceived',
       group: 'Facilitating Store Delivery',
       title: destFacRecDone
-        ? 'Goods Received at Facilitating Store'
-        : 'Receive Goods at Facilitating Store',
+        ? `Goods Received at Facilitating Store (${destFac})`
+        : `Goods Received at Facilitating Store (${destFac})`,
       ownerRole: 'Facilitating Store (Dest.)',
       ownerLabel: destFac,
-      actionLabel: 'Confirm Goods Receipt',
-      notePlaceholder: 'Receiving condition / note...',
+      actionLabel: 'Okay / Confirm Goods Received',
+      notePlaceholder: 'Add receiving remarks / condition note...',
       isCompleted: destFacRecDone,
       isUnlocked: isActive && pickupAnyConfirmed && !destFacRecDone,
       canAct:
         isActive &&
         pickupAnyConfirmed &&
         !destFacRecDone &&
-        canSessionConfirmTask(session, ticket, 'destFacReceived'),
+        canSessionConfirmTask(session, ticket, 'destFacReceived', stores),
       confirmation:
         c.destFacReceived ||
         (ticket.destHandover
@@ -384,44 +483,45 @@ export function getTicketWorkflowTasks(
           : undefined),
     });
 
+    // Strict sequential gate: Facilitating Store delivers to Final Destination ONLY after confirming receipt
     tasks.push({
       key: 'destFacDeliveredToFinal',
       group: 'Delivery Confirmation',
       title: destFacDelivDone
-        ? `Delivered to Final Destination (${ticket.destination})`
-        : `Deliver to Final Destination (${ticket.destination})`,
+        ? `Delivered to Final Location (${ticket.destination})`
+        : `Deliver to Final Location (${ticket.destination})`,
       ownerRole: 'Facilitating Store (Dest.)',
       ownerLabel: destFac,
-      actionLabel: 'Confirm Final Delivery',
-      notePlaceholder: 'Final drop-off note / remarks...',
+      actionLabel: 'Okay / Confirm Delivered to Final Location',
+      notePlaceholder: 'Add final delivery remarks / notes...',
       isCompleted: destFacDelivDone,
-      isUnlocked: isActive && (destFacRecDone || driverDelivDone) && !destFacDelivDone,
+      isUnlocked: isActive && destFacRecDone && !destFacDelivDone,
       canAct:
         isActive &&
-        (destFacRecDone || driverDelivDone) &&
+        destFacRecDone &&
         !destFacDelivDone &&
-        canSessionConfirmTask(session, ticket, 'destFacDeliveredToFinal'),
+        canSessionConfirmTask(session, ticket, 'destFacDeliveredToFinal', stores),
       confirmation: c.destFacDeliveredToFinal,
     });
 
+    // Strict sequential gate: Final Destination confirms POD ONLY after Dest. Fac. Store delivers to Final Location
     tasks.push({
       key: 'destFinalReceived',
       group: 'Delivery Confirmation',
       title: destFinalDone
-        ? 'Goods Received (Final POD)'
-        : 'Confirm Goods Receipt (Final POD)',
+        ? `Goods Received at ${ticket.destination}`
+        : `Goods Received (${ticket.destination})`,
       ownerRole: 'Final Destination',
       ownerLabel: ticket.destination,
-      actionLabel: 'Confirm Goods Receipt',
-      notePlaceholder: 'POD note / remarks...',
+      actionLabel: 'Okay / Confirm Goods Received',
+      notePlaceholder: 'Add receiver POD remarks / notes...',
       isCompleted: destFinalDone,
-      isUnlocked:
-        isActive && (destFacDelivDone || destFacRecDone || driverDelivDone) && !destFinalDone,
+      isUnlocked: isActive && destFacDelivDone && !destFinalDone,
       canAct:
         isActive &&
-        (destFacDelivDone || destFacRecDone || driverDelivDone) &&
+        destFacDelivDone &&
         !destFinalDone &&
-        canSessionConfirmTask(session, ticket, 'destFinalReceived'),
+        canSessionConfirmTask(session, ticket, 'destFinalReceived', stores),
       confirmation: c.destFinalReceived,
     });
   } else {
@@ -430,18 +530,18 @@ export function getTicketWorkflowTasks(
       group: 'Delivery Confirmation',
       title: driverDelivDone
         ? `Goods Delivered to ${ticket.destination}`
-        : `Deliver Goods to ${ticket.destination}`,
+        : `Goods Delivered (${ticket.destination})`,
       ownerRole: 'Driver',
       ownerLabel: ticket.assignedDriver || 'Driver not assigned',
-      actionLabel: 'Confirm Goods Delivery',
-      notePlaceholder: 'Driver delivery note / remarks...',
+      actionLabel: 'Okay / Confirm Goods Delivered',
+      notePlaceholder: 'Add driver delivery remarks / notes...',
       isCompleted: driverDelivDone,
       isUnlocked: isActive && pickupAnyConfirmed && !driverDelivDone,
       canAct:
         isActive &&
         pickupAnyConfirmed &&
         !driverDelivDone &&
-        canSessionConfirmTask(session, ticket, 'driverDelivered'),
+        canSessionConfirmTask(session, ticket, 'driverDelivered', stores),
       confirmation: c.driverDelivered,
     });
 
@@ -449,19 +549,19 @@ export function getTicketWorkflowTasks(
       key: 'destFinalReceived',
       group: 'Delivery Confirmation',
       title: destFinalDone
-        ? 'Goods Received at Final Destination'
-        : 'Confirm Goods Receipt (POD)',
+        ? `Goods Received at ${ticket.destination}`
+        : `Goods Received (${ticket.destination})`,
       ownerRole: 'Final Destination',
       ownerLabel: ticket.destination,
-      actionLabel: 'Confirm Goods Receipt',
-      notePlaceholder: 'POD note / remarks...',
+      actionLabel: 'Okay / Confirm Goods Received',
+      notePlaceholder: 'Add receiver remarks / notes...',
       isCompleted: destFinalDone,
       isUnlocked: isActive && pickupAnyConfirmed && !destFinalDone,
       canAct:
         isActive &&
         pickupAnyConfirmed &&
         !destFinalDone &&
-        canSessionConfirmTask(session, ticket, 'destFinalReceived'),
+        canSessionConfirmTask(session, ticket, 'destFinalReceived', stores),
       confirmation: c.destFinalReceived,
     });
   }

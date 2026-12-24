@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { MovementTicket, TicketTaskKey, UserSession } from '../types';
+import { MovementTicket, TicketTaskKey, UserSession, StoreItem } from '../types';
 import {
   getTicketWorkflowTasks,
   canSessionCancelTicket,
@@ -20,6 +20,7 @@ import {
 interface TicketTasksPanelProps {
   ticket: MovementTicket;
   session: UserSession;
+  stores?: StoreItem[];
   onConfirmTask?: (ticketId: string, taskKey: TicketTaskKey, note: string) => void;
   onCancelTicket?: (ticketId: string, reason: string) => void;
   onReopenTicket?: (ticketId: string) => void;
@@ -29,6 +30,7 @@ interface TicketTasksPanelProps {
 export const TicketTasksPanel: React.FC<TicketTasksPanelProps> = ({
   ticket,
   session,
+  stores,
   onConfirmTask,
   onCancelTicket,
   onReopenTicket,
@@ -37,10 +39,10 @@ export const TicketTasksPanel: React.FC<TicketTasksPanelProps> = ({
   const [notes, setNotes] = useState<Partial<Record<TicketTaskKey, string>>>({});
   const [showCancelForm, setShowCancelForm] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
-  const tasks = getTicketWorkflowTasks(ticket, session);
+  const tasks = getTicketWorkflowTasks(ticket, session, stores);
 
-  const canCancel = Boolean(onCancelTicket && canSessionCancelTicket(session, ticket));
-  const canReopen = Boolean(onReopenTicket && canSessionReopenTicket(session, ticket));
+  const canCancel = Boolean(onCancelTicket && canSessionCancelTicket(session, ticket, stores));
+  const canReopen = Boolean(onReopenTicket && canSessionReopenTicket(session, ticket, stores));
   const isCancelled = ticket.status === 'cancelled';
 
   // Group tasks cleanly while preserving exact order

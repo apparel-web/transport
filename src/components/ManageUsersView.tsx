@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { PortalUser, Language, UserRole } from '../types';
+import { PortalUser, Language, UserRole, StoreItem } from '../types';
 import { translations } from '../i18n/translations';
-import { inferUserRoleFromLabel } from '../services/googleDriveService';
+import { inferUserRoleFromLabel, isStoreStatusActive } from '../services/googleDriveService';
 import { UserPlus, Search, Trash2, Truck, Pencil, X, Check, Phone, Mail, ShieldCheck, ShieldOff, KeyRound } from 'lucide-react';
 
 const FALLBACK_USER_TYPES = ['Operator', 'Driver', 'Store Manager', 'Manager', 'Admin'];
@@ -9,6 +9,8 @@ const FALLBACK_USER_TYPES = ['Operator', 'Driver', 'Store Manager', 'Manager', '
 interface ManageUsersViewProps {
   users: PortalUser[];
   userTypes: string[];
+  stores?: StoreItem[];
+  locations?: string[];
   onAddUser: (user: PortalUser) => void;
   onUpdateUser: (user: PortalUser) => void;
   onDeleteUser: (employeeId: string) => void;
@@ -27,6 +29,8 @@ const ROLE_DISPLAY_NAMES: Record<UserRole, string> = {
 export const ManageUsersView: React.FC<ManageUsersViewProps> = ({
   users,
   userTypes,
+  stores = [],
+  locations = [],
   onAddUser,
   onUpdateUser,
   onDeleteUser,
@@ -34,6 +38,25 @@ export const ManageUsersView: React.FC<ManageUsersViewProps> = ({
   lang,
 }) => {
   const t = translations[lang];
+
+  const storeOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    stores
+      .filter((s) => isStoreStatusActive(s.status))
+      .forEach((s) => {
+        const clean = s.name.trim();
+        if (clean && !map.has(clean.toLowerCase())) {
+          map.set(clean.toLowerCase(), clean);
+        }
+      });
+    locations.forEach((loc) => {
+      const clean = loc.trim();
+      if (clean && !map.has(clean.toLowerCase())) {
+        map.set(clean.toLowerCase(), clean);
+      }
+    });
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
+  }, [stores, locations]);
 
   const userTypeOptions = useMemo(() => {
     const map = new Map<string, string>();
@@ -68,8 +91,7 @@ export const ManageUsersView: React.FC<ManageUsersViewProps> = ({
   const [vehicleType, setVehicleType] = useState('');
   const [licenseNumber, setLicenseNumber] = useState('');
   const [notes, setNotes] = useState('');
-  const [location] = useState('AC Mall of Oman');
-  const [store] = useState('Store #101 - Main Retail');
+  const [assignedStore, setAssignedStore] = useState<string>('');
 
   const userType: UserRole = inferUserRoleFromLabel(userTypeLabel);
 
@@ -91,6 +113,7 @@ export const ManageUsersView: React.FC<ManageUsersViewProps> = ({
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
     if (!employeeId.trim() || !fullName.trim()) return;
+    const storeVal = assignedStore.trim();
     onAddUser({
       employeeId: employeeId.trim(),
       username: username.trim() || employeeId.trim(),
@@ -101,8 +124,8 @@ export const ManageUsersView: React.FC<ManageUsersViewProps> = ({
         designation.trim() || (userType === 'driver' ? 'Driver' : 'Logistics Operator'),
       userType,
       userTypeLabel: userTypeLabel.trim(),
-      location: userType === 'driver' ? undefined : location,
-      store: userType === 'driver' ? undefined : store,
+      location: userType === 'driver' || !storeVal ? undefined : storeVal,
+      store: userType === 'driver' || !storeVal ? undefined : storeVal,
       ...(vehicleNumber.trim() ? { vehicleNumber: vehicleNumber.trim() } : {}),
       ...(vehicleType.trim() ? { vehicleType: vehicleType.trim() } : {}),
       ...(licenseNumber.trim() ? { licenseNumber: licenseNumber.trim() } : {}),
@@ -129,6 +152,8 @@ export const ManageUsersView: React.FC<ManageUsersViewProps> = ({
       return;
     }
     setEditError('');
+    const cleanLocation = editingUser.location?.trim() || undefined;
+    const cleanStore = editingUser.store?.trim() || cleanLocation;
     onUpdateUser({
       ...editingUser,
       fullName: editingUser.fullName.trim(),
@@ -138,6 +163,8 @@ export const ManageUsersView: React.FC<ManageUsersViewProps> = ({
       designation: editingUser.designation.trim() || (editingUser.userType === 'driver' ? 'Driver' : 'Staff'),
       userTypeLabel:
         editingUser.userTypeLabel?.trim() || ROLE_DISPLAY_NAMES[editingUser.userType],
+      location: editingUser.userType === 'driver' ? undefined : cleanLocation,
+      store: editingUser.userType === 'driver' ? undefined : cleanStore,
       vehicleNumber: editingUser.vehicleNumber?.trim() || undefined,
       vehicleType: editingUser.vehicleType?.trim() || undefined,
       licenseNumber: editingUser.licenseNumber?.trim() || undefined,
@@ -310,6 +337,26 @@ export const ManageUsersView: React.FC<ManageUsersViewProps> = ({
                 className="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-xl text-slate-800 text-sm focus:outline-none focus:border-blue-600"
               />
             </div>
+
+            {userType !== 'driver' && (
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                  Assigned Store / Location
+                </label>
+                <select
+                  value={assignedStore}
+                  onChange={(e) => setAssignedStore(e.target.value)}
+                  className="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-xl text-slate-800 text-sm focus:outline-none focus:border-blue-600"
+                >
+                  <option value="">All / Unassigned</option>
+                  {storeOptions.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             {userType === 'driver' && (
               <>
@@ -656,6 +703,39 @@ export const ManageUsersView: React.FC<ManageUsersViewProps> = ({
                     ))}
                   </select>
                 </div>
+                {editingUser.userType !== 'driver' && (
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                      Assigned Store / Location
+                    </label>
+                    <select
+                      value={editingUser.store || editingUser.location || ''}
+                      onChange={(e) =>
+                        setEditingUser({
+                          ...editingUser,
+                          location: e.target.value || undefined,
+                          store: e.target.value || undefined,
+                        })
+                      }
+                      className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-blue-600"
+                    >
+                      <option value="">All / Unassigned</option>
+                      {Array.from(
+                        new Set([
+                          ...storeOptions,
+                          ...(editingUser.store ? [editingUser.store] : []),
+                          ...(editingUser.location ? [editingUser.location] : []),
+                        ])
+                      )
+                        .filter(Boolean)
+                        .map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                )}
                 <div>
                   <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-600 mb-1">
                     Vehicle / Plate Number

@@ -359,6 +359,7 @@ export const TicketQrModal: React.FC<TicketQrModalProps> = ({
           <TicketTasksPanel
             ticket={ticket}
             session={session}
+            stores={stores}
             onConfirmTask={onConfirmTask}
             onCancelTicket={onCancelTicket}
             onReopenTicket={onReopenTicket}

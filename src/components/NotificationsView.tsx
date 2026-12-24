@@ -1,5 +1,5 @@
 import React from 'react';
-import { NotificationItem, UserSession, Language, MovementTicket } from '../types';
+import { NotificationItem, UserSession, Language, MovementTicket, StoreItem } from '../types';
 import { translations } from '../i18n/translations';
 import { normalizeEmpNumber } from '../services/authService';
 import {
@@ -25,6 +25,7 @@ import {
 interface NotificationsViewProps {
   notifications: NotificationItem[];
   tickets?: MovementTicket[];
+  stores?: StoreItem[];
   session: UserSession;
   onMarkAsRead: (id: string) => void;
   onMarkAllAsRead?: () => void;
@@ -36,7 +37,8 @@ interface NotificationsViewProps {
 export function isNotificationForUser(
   n: NotificationItem,
   session: UserSession,
-  tickets?: MovementTicket[]
+  tickets?: MovementTicket[],
+  stores?: StoreItem[]
 ): boolean {
   const sessionEmpKey = normalizeEmpNumber(session.employeeId);
   const sessionName = (session.fullName || '').trim().toLowerCase();
@@ -66,7 +68,7 @@ export function isNotificationForUser(
     }
     if (n.recipientTarget === 'all_involved') {
       if (session.role === 'admin') return true;
-      if (linkedTicket) return isSessionInvolvedInTicket(session, linkedTicket);
+      if (linkedTicket) return isSessionInvolvedInTicket(session, linkedTicket, stores);
     } else if (session.role === 'admin') {
       // Do NOT flood Admin with notifications meant specifically for Origin, Drivers, or Destination stores
       return false;
@@ -74,17 +76,27 @@ export function isNotificationForUser(
 
     switch (n.recipientTarget) {
       case 'all_involved':
-        if (linkedTicket) return isSessionInvolvedInTicket(session, linkedTicket);
-        break;
+        if (linkedTicket) return isSessionInvolvedInTicket(session, linkedTicket, stores);
+        return Boolean(
+          (n.recipientEmployeeId && normalizeEmpNumber(n.recipientEmployeeId) === sessionEmpKey) ||
+            (n.recipientDriverEmployeeId &&
+              normalizeEmpNumber(n.recipientDriverEmployeeId) === sessionEmpKey) ||
+            (n.recipientDriver && n.recipientDriver.trim().toLowerCase() === sessionName) ||
+            doesSessionMatchStore(session, n.recipientLocation, stores) ||
+            doesSessionMatchStore(session, n.recipientDestination, stores) ||
+            doesSessionMatchStore(session, n.recipientOriginFacStore, stores) ||
+            doesSessionMatchStore(session, n.recipientDestFacStore, stores) ||
+            doesSessionMatchStore(session, n.recipientStore, stores)
+        );
       case 'origin':
-        if (linkedTicket) return isSessionOriginOwner(session, linkedTicket);
+        if (linkedTicket) return isSessionOriginOwner(session, linkedTicket, stores);
         if (n.recipientEmployeeId && normalizeEmpNumber(n.recipientEmployeeId) === sessionEmpKey) {
           return true;
         }
-        return doesSessionMatchStore(session, n.recipientLocation);
+        return doesSessionMatchStore(session, n.recipientLocation, stores);
       case 'origin_fac':
-        if (linkedTicket) return isSessionOriginFacOwner(session, linkedTicket);
-        return doesSessionMatchStore(session, n.recipientOriginFacStore || n.recipientStore);
+        if (linkedTicket) return isSessionOriginFacOwner(session, linkedTicket, stores);
+        return doesSessionMatchStore(session, n.recipientOriginFacStore || n.recipientStore, stores);
       case 'driver':
         if (linkedTicket) return isSessionAssignedDriver(session, linkedTicket);
         if (
@@ -98,11 +110,11 @@ export function isNotificationForUser(
         }
         return false;
       case 'dest_fac':
-        if (linkedTicket) return isSessionDestFacOwner(session, linkedTicket);
-        return doesSessionMatchStore(session, n.recipientDestFacStore || n.recipientStore);
+        if (linkedTicket) return isSessionDestFacOwner(session, linkedTicket, stores);
+        return doesSessionMatchStore(session, n.recipientDestFacStore || n.recipientStore, stores);
       case 'destination':
-        if (linkedTicket) return isSessionDestinationOwner(session, linkedTicket);
-        return doesSessionMatchStore(session, n.recipientDestination);
+        if (linkedTicket) return isSessionDestinationOwner(session, linkedTicket, stores);
+        return doesSessionMatchStore(session, n.recipientDestination, stores);
       default:
         break;
     }
@@ -124,17 +136,17 @@ export function isNotificationForUser(
     return true;
   }
 
-  if (linkedTicket && isSessionInvolvedInTicket(session, linkedTicket)) {
+  if (linkedTicket && isSessionInvolvedInTicket(session, linkedTicket, stores)) {
     return true;
   }
 
   if (n.recipientRole && n.recipientRole === session.role) return true;
   if (
-    doesSessionMatchStore(session, n.recipientLocation) ||
-    doesSessionMatchStore(session, n.recipientDestination) ||
-    doesSessionMatchStore(session, n.recipientOriginFacStore) ||
-    doesSessionMatchStore(session, n.recipientDestFacStore) ||
-    doesSessionMatchStore(session, n.recipientStore)
+    doesSessionMatchStore(session, n.recipientLocation, stores) ||
+    doesSessionMatchStore(session, n.recipientDestination, stores) ||
+    doesSessionMatchStore(session, n.recipientOriginFacStore, stores) ||
+    doesSessionMatchStore(session, n.recipientDestFacStore, stores) ||
+    doesSessionMatchStore(session, n.recipientStore, stores)
   ) {
     return true;
   }
@@ -445,6 +457,7 @@ export const NotificationKindIcon: React.FC<{
 export const NotificationsView: React.FC<NotificationsViewProps> = ({
   notifications,
   tickets,
+  stores,
   session,
   onMarkAsRead,
   onMarkAllAsRead,
@@ -453,7 +466,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
   lang,
 }) => {
   const t = translations[lang];
-  const visible = notifications.filter((n) => isNotificationForUser(n, session, tickets));
+  const visible = notifications.filter((n) => isNotificationForUser(n, session, tickets, stores));
   const unreadCount = visible.filter((n) => !n.read).length;
 
   return (

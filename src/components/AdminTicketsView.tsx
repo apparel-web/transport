@@ -339,6 +339,7 @@ export const AdminTicketsView: React.FC<AdminTicketsViewProps> = ({
           <TicketTasksPanel
             ticket={tk}
             session={session}
+            stores={stores}
             onConfirmTask={onConfirmTask}
             onCancelTicket={onCancelTicket}
             onReopenTicket={onReopenTicket}

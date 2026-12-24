@@ -671,13 +671,11 @@ export function getTicketPendingInfo(
     currentStage === 'pod_pending'
   ) {
     if (destFac) {
-      if (!driverDelivDone || !destFacRecDone) {
-        const bothPending = !driverDelivDone && !destFacRecDone;
+      if (!destFacRecDone) {
+        const bothPending = !driverDelivDone;
         const label = bothPending
           ? `Delivery to ${destFac}`
-          : !driverDelivDone
-            ? `Confirm Delivery to ${destFac}`
-            : `Confirm Receipt at ${destFac}`;
+          : `Confirm Receipt at ${destFac}`;
         return {
           isClosed: false,
           isRejected: false,
@@ -685,44 +683,50 @@ export function getTicketPendingInfo(
           pendingStepLabel: label,
           pendingWithRole: bothPending
             ? 'Driver & Fac. Store (Dest.)'
-            : !driverDelivDone
-              ? 'Driver'
-              : 'Facilitating Store (Dest.)',
+            : 'Facilitating Store (Dest.)',
           pendingWithName: bothPending
             ? `${ticket.assignedDriver || 'Driver'} / ${destFac}`
-            : !driverDelivDone
-              ? ticket.assignedDriver || 'Driver'
-              : destFac,
+            : destFac,
           pendingWithMobile: !driverDelivDone ? findDriverMobile(ticket.assignedDriver) : undefined,
           category: !driverDelivDone ? 'driver' : 'facilitating',
         };
       }
-      if (!destFacDelivDone || !destFinalDone) {
-        const bothPending = !destFacDelivDone && !destFinalDone;
-        const label = bothPending
-          ? `Final Delivery to ${ticket.destination}`
-          : !destFacDelivDone
-            ? `Deliver to Final Location (${ticket.destination})`
-            : 'Confirm Goods Receipt (Final POD)';
+      if (!destFacDelivDone) {
+        return {
+          isClosed: false,
+          isRejected: false,
+          nextStage: 'pod_pending',
+          pendingStepLabel: `Deliver to Final Location (${ticket.destination})`,
+          pendingWithRole: 'Facilitating Store (Dest.)',
+          pendingWithName: destFac,
+          category: 'facilitating',
+        };
+      }
+      if (!destFinalDone) {
         return {
           isClosed: false,
           isRejected: false,
           nextStage: 'closed',
-          pendingStepLabel: label,
-          pendingWithRole: bothPending
-            ? 'Fac. Store (Dest.) & Final Dest.'
-            : !destFacDelivDone
-              ? 'Facilitating Store (Dest.)'
-              : 'Final Destination',
-          pendingWithName: bothPending
-            ? `${destFac} / ${ticket.destination}`
-            : !destFacDelivDone
-              ? destFac
-              : ticket.destination,
-          pendingWithMobile: !destFacDelivDone
-            ? undefined
-            : destEmp?.mobile || destContact.mobile || ticket.destinationContactMobile || undefined,
-          category: !destFacDelivDone ? 'facilitating' : 'destination',
+          pendingStepLabel: `Confirm Goods Receipt (${ticket.destination})`,
+          pendingWithRole: 'Final Destination',
+          pendingWithName: destEmp?.fullName
+            ? `${destEmp.fullName} (${ticket.destination})`
+            : ticket.destination,
+          pendingWithMobile:
+            destEmp?.mobile || destContact.mobile || ticket.destinationContactMobile || undefined,
+          category: 'destination',
+        };
+      }
+      if (!driverDelivDone) {
+        return {
+          isClosed: false,
+          isRejected: false,
+          nextStage: 'closed',
+          pendingStepLabel: `Confirm Goods Delivered to ${destFac}`,
+          pendingWithRole: 'Driver',
+          pendingWithName: ticket.assignedDriver || 'Driver',
+          pendingWithMobile: findDriverMobile(ticket.assignedDriver),
+          category: 'driver',
         };
       }
     } else if (!driverDelivDone || !destFinalDone) {

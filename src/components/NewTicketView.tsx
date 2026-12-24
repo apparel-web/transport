@@ -389,14 +389,18 @@ export const NewTicketView: React.FC<NewTicketViewProps> = ({
 
   // Resolve locked origin for non-admin users with assigned location/store
   const lockedOriginInfo = useMemo(() => {
-    const isLocked = session.role !== 'admin' && Boolean(session.location?.trim());
-    if (!isLocked || !session.location) {
+    const rawAssigned = (session.store || session.location || '').trim();
+    const isLocked = session.role !== 'admin' && Boolean(rawAssigned);
+    if (!isLocked || !rawAssigned) {
       return { isLockedLocation: false, isLockedBrand: false, location: '', brand: '', storeName: '' };
     }
-    const cleanLoc = session.location.trim().toLowerCase();
-    const cleanStore = (session.store || '').trim().toLowerCase();
+    const cleanLoc = (session.location || rawAssigned).trim().toLowerCase();
+    const cleanStore = (session.store || rawAssigned).trim().toLowerCase();
 
-    const exactStore = catalog.find((c) => c.storeName.toLowerCase() === cleanLoc);
+    const exactStore = catalog.find(
+      (c) =>
+        c.storeName.toLowerCase() === cleanStore || c.storeName.toLowerCase() === cleanLoc
+    );
     if (exactStore) {
       return {
         isLockedLocation: true,
@@ -407,7 +411,10 @@ export const NewTicketView: React.FC<NewTicketViewProps> = ({
       };
     }
 
-    const locMatches = catalog.filter((c) => c.locationName.toLowerCase() === cleanLoc);
+    const locMatches = catalog.filter(
+      (c) =>
+        c.locationName.toLowerCase() === cleanLoc || c.locationName.toLowerCase() === cleanStore
+    );
     if (locMatches.length > 0) {
       const storeMatch = cleanStore
         ? locMatches.find(
@@ -425,13 +432,13 @@ export const NewTicketView: React.FC<NewTicketViewProps> = ({
       };
     }
 
-    const inferred = inferLocationAndBrand(session.location);
+    const inferred = inferLocationAndBrand(rawAssigned);
     return {
       isLockedLocation: true,
       isLockedBrand: true,
       location: inferred.locationName,
       brand: inferred.brandName,
-      storeName: session.location.trim(),
+      storeName: rawAssigned,
     };
   }, [session.role, session.location, session.store, catalog]);
 

@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { UserSession, Language, NotificationItem, MovementTicket } from '../types';
+import { UserSession, Language, NotificationItem, MovementTicket, StoreItem } from '../types';
 import { translations } from '../i18n/translations';
 import {
   isNotificationForUser,
@@ -26,6 +26,7 @@ interface PortalHeaderProps {
   onOpenSettings: () => void;
   notifications: NotificationItem[];
   tickets?: MovementTicket[];
+  stores?: StoreItem[];
   onMarkNotificationRead: (id: string) => void;
   onMarkAllNotificationsRead: () => void;
   onDismissNotification: (id: string) => void;
@@ -42,6 +43,7 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
   onOpenSettings,
   notifications,
   tickets,
+  stores,
   onMarkNotificationRead,
   onMarkAllNotificationsRead,
   onDismissNotification,
@@ -55,7 +57,9 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
   const [notifFilter, setNotifFilter] = useState<'all' | 'unread'>('all');
   const notifContainerRef = useRef<HTMLDivElement>(null);
 
-  const visibleNotifs = notifications.filter((n) => isNotificationForUser(n, session, tickets));
+  const visibleNotifs = notifications.filter((n) =>
+    isNotificationForUser(n, session, tickets, stores)
+  );
   const unreadCount = visibleNotifs.filter((n) => !n.read).length;
   const displayedNotifs =
     notifFilter === 'unread' ? visibleNotifs.filter((n) => !n.read) : visibleNotifs;

@@ -1126,7 +1126,7 @@ export default function App() {
     const { originFac, destFac } = getTicketFacStores(newTk);
     const createdNotifs: NotificationItem[] = [];
 
-    // 1. Notify Admin immediately
+    // 1. Notify Admin immediately (single action alert)
     createdNotifs.push(
       makeNotif(
         newTk,
@@ -1138,13 +1138,15 @@ export default function App() {
       )
     );
 
-    // 2. Notify Origin Facilitating Store (if involved and not already handed over at creation)
-    if (originFac && !newTk.originHandover) {
+    // 2. Notify Origin Facilitating Store (if involved)
+    if (originFac) {
       createdNotifs.push(
         makeNotif(
           newTk,
           `New Ticket - ${newTk.origin} → ${newTk.destination}`,
-          `Action: Confirm goods received at ${originFac}`,
+          newTk.originHandover
+            ? `Handover recorded at ${originFac} — awaiting driver pickup`
+            : `Action: Confirm goods received at ${originFac}`,
           'origin_fac',
           { recipientStore: originFac, recipientOriginFacStore: originFac }
         )
@@ -1364,9 +1366,10 @@ export default function App() {
       role: matchedUser?.userType || session.role,
       location: matchedUser?.location || session.location,
       store: matchedUser?.store || session.store,
+      sheetDetails: matchedUser?.sheetDetails || session.sheetDetails,
     };
 
-    if (!canSessionConfirmTask(actorSession, tk, taskKey)) return;
+    if (!canSessionConfirmTask(actorSession, tk, taskKey, stores)) return;
 
     const now = new Date().toISOString();
     const { originFac, destFac } = getTicketFacStores(tk);
@@ -1396,17 +1399,32 @@ export default function App() {
       taskConfirmations: nextConf,
     };
 
+    const driverDelivDone = Boolean(nextConf.driverDelivered?.confirmed);
+    const destFacRecDone = Boolean(nextConf.destFacReceived?.confirmed || tk.destHandover);
+    const destFacDelivDone = Boolean(nextConf.destFacDeliveredToFinal?.confirmed);
+    const destFinalDone = Boolean(nextConf.destFinalReceived?.confirmed);
+
     if (taskKey === 'originFacReceived') {
       if (nextStage === 'ticket_raised') {
         nextStage = 'handed_over_to_origin_facilitating';
         nextStatus = stageToStatus(nextStage);
       }
+      newNotifs.push(
+        makeNotif(
+          updatedBase,
+          `Received at Fac. Store - ${originFac || 'Origin'}`,
+          tk.assignedDriver
+            ? `Goods received at ${originFac || 'Fac. Store'} — awaiting ${tk.assignedDriver} pickup`
+            : `Goods received at ${originFac || 'Fac. Store'} — awaiting driver assignment`,
+          'origin'
+        )
+      );
       if (tk.assignedDriver) {
         newNotifs.push(
           makeNotif(
             updatedBase,
             `Received at Fac. Store - ${originFac || 'Origin'}`,
-            `Action: Collect & confirm goods received from ${originFac || tk.origin}`,
+            `Action: Confirm goods received from ${originFac || tk.origin}`,
             'driver',
             {
               recipientDriver: tk.assignedDriver,
@@ -1428,7 +1446,7 @@ export default function App() {
     }
 
     if (taskKey === 'pickupStoreConfirmed' || taskKey === 'pickupDriverConfirmed') {
-      // Trigger: As soon as EITHER store OR driver confirms pickup -> Goods in Transit!
+      // Trigger: As soon as EITHER store OR driver confirms collection -> Goods in Transit notification!
       if (!hadAnyPickupBefore) {
         if (
           nextStage === 'ticket_raised' ||
@@ -1453,7 +1471,7 @@ export default function App() {
             makeNotif(
               updatedBase,
               `Goods in Transit - ${tk.origin} → ${destFac}`,
-              `Shipment on the way for facilitating drop-off`,
+              `Shipment is on the way for facilitating drop-off`,
               'dest_fac'
             )
           );
@@ -1461,34 +1479,34 @@ export default function App() {
       }
     }
 
-    // Completion check: both delivery side AND final destination receipt confirmed
+    // Completion check: both delivery side AND receiving store confirmations completed
     const isDeliveryComplete = destFac
-      ? Boolean(nextConf.destFacDeliveredToFinal?.confirmed) &&
-        Boolean(nextConf.destFinalReceived?.confirmed)
-      : Boolean(nextConf.driverDelivered?.confirmed) &&
-        Boolean(nextConf.destFinalReceived?.confirmed);
+      ? Boolean(driverDelivDone && destFacRecDone && destFacDelivDone && destFinalDone)
+      : Boolean(driverDelivDone && destFinalDone);
 
     if (taskKey === 'driverDelivered') {
       if (destFac) {
-        newNotifs.push(
-          makeNotif(
-            updatedBase,
-            `Goods Delivered - ${destFac}`,
-            `Action: Confirm goods received at ${destFac}`,
-            'dest_fac'
-          )
-        );
+        if (!destFacRecDone) {
+          newNotifs.push(
+            makeNotif(
+              updatedBase,
+              `Goods Delivered - ${destFac}`,
+              `Action: Confirm goods received at ${destFac}`,
+              'dest_fac'
+            )
+          );
+        }
       } else {
         if (nextStage !== 'closed') {
           nextStage = 'pod_pending';
           nextStatus = 'in_progress';
         }
-        if (!isDeliveryComplete) {
+        if (!isDeliveryComplete && !destFinalDone) {
           newNotifs.push(
             makeNotif(
               updatedBase,
               `Goods Delivered - ${tk.destination}`,
-              `Action: Confirm goods received (POD)`,
+              `Action: Confirm goods received`,
               'destination'
             )
           );
@@ -1497,7 +1515,7 @@ export default function App() {
     }
 
     if (taskKey === 'destFacReceived') {
-      if (nextStage !== 'closed') {
+      if (nextStage !== 'closed' && nextStage !== 'pod_pending') {
         nextStage = 'dropoff_facilitating';
         nextStatus = 'in_progress';
       }
@@ -1505,10 +1523,32 @@ export default function App() {
         makeNotif(
           updatedBase,
           `Received at Dest. Fac. Store - ${destFac || 'Facilitating Store'}`,
-          `Shipment arrived; awaiting final delivery to ${tk.destination}`,
+          `Action: Deliver to final location (${tk.destination})`,
+          'dest_fac'
+        )
+      );
+      newNotifs.push(
+        makeNotif(
+          updatedBase,
+          `Received at Dest. Fac. Store - ${destFac || 'Facilitating Store'}`,
+          `Shipment arrived at ${destFac || 'facilitating store'}; awaiting final delivery to ${tk.destination}`,
           'destination'
         )
       );
+      if (!driverDelivDone && tk.assignedDriver) {
+        newNotifs.push(
+          makeNotif(
+            updatedBase,
+            `Fac. Store Confirmed Receipt - ${destFac || 'Dest.'}`,
+            `Action: Confirm goods delivered to ${destFac}`,
+            'driver',
+            {
+              recipientDriver: tk.assignedDriver,
+              recipientDriverEmployeeId: tk.assignedDriverEmployeeId,
+            }
+          )
+        );
+      }
     }
 
     if (taskKey === 'destFacDeliveredToFinal') {
@@ -1516,13 +1556,30 @@ export default function App() {
         nextStage = 'pod_pending';
         nextStatus = 'in_progress';
       }
-      if (!isDeliveryComplete) {
+      if (!isDeliveryComplete && !destFinalDone) {
         newNotifs.push(
           makeNotif(
             updatedBase,
             `Delivered to Final Location - ${tk.destination}`,
-            `Action: Confirm goods received (Final POD)`,
+            `Action: Confirm goods received`,
             'destination'
+          )
+        );
+      }
+    }
+
+    if (taskKey === 'destFinalReceived' && !isDeliveryComplete) {
+      if (!driverDelivDone && tk.assignedDriver) {
+        newNotifs.push(
+          makeNotif(
+            updatedBase,
+            `Store Confirmed Receipt - ${tk.destination}`,
+            `Action: Confirm goods delivered to ${destFac || tk.destination}`,
+            'driver',
+            {
+              recipientDriver: tk.assignedDriver,
+              recipientDriverEmployeeId: tk.assignedDriverEmployeeId,
+            }
           )
         );
       }
@@ -1748,6 +1805,7 @@ export default function App() {
       role: matchedUser?.userType || session.role,
       location: matchedUser?.location || session.location,
       store: matchedUser?.store || session.store,
+      sheetDetails: matchedUser?.sheetDetails || session.sheetDetails,
     };
   };
 
@@ -1755,7 +1813,7 @@ export default function App() {
     const tk = tickets.find((item) => item.id === ticketId);
     const actorSession = resolveActorSession();
     if (!tk || !actorSession) return;
-    if (!canSessionCancelTicket(actorSession, tk)) return;
+    if (!canSessionCancelTicket(actorSession, tk, stores)) return;
 
     const nowIso = new Date().toISOString();
     const cleanReason = reason.trim();
@@ -1810,7 +1868,7 @@ export default function App() {
     const tk = tickets.find((item) => item.id === ticketId);
     const actorSession = resolveActorSession();
     if (!tk || !actorSession) return;
-    if (!canSessionReopenTicket(actorSession, tk)) return;
+    if (!canSessionReopenTicket(actorSession, tk, stores)) return;
 
     const nowIso = new Date().toISOString();
     const restoredStage: WorkflowStage =
@@ -1964,7 +2022,7 @@ export default function App() {
     const actor = resolveActorSession();
     if (!actor) return;
     const unreadIds = notifications
-      .filter((n) => !n.read && isNotificationForUser(n, actor, tickets))
+      .filter((n) => !n.read && isNotificationForUser(n, actor, tickets, stores))
       .map((n) => n.id);
     if (unreadIds.length === 0) return;
     const idSet = new Set(unreadIds);
@@ -2140,6 +2198,7 @@ export default function App() {
         onOpenSettings={() => setIsSettingsOpen(true)}
         notifications={notifications}
         tickets={tickets}
+        stores={stores}
         onMarkNotificationRead={handleMarkNotificationRead}
         onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
         onDismissNotification={handleDismissNotification}
@@ -2224,6 +2283,8 @@ export default function App() {
           <ManageUsersView
             users={users}
             userTypes={userTypes}
+            stores={stores}
+            locations={locations}
             onAddUser={handleAddUser}
             onUpdateUser={handleUpdateUser}
             onDeleteUser={handleDeleteUser}
@@ -2269,6 +2330,7 @@ export default function App() {
           <NotificationsView
             notifications={notifications}
             tickets={tickets}
+            stores={stores}
             session={liveSession}
             onMarkAsRead={handleMarkNotificationRead}
             onMarkAllAsRead={handleMarkAllNotificationsRead}

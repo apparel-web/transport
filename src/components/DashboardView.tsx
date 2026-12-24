@@ -40,12 +40,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [viewMode, setViewMode] = useTicketViewMode('logistics_dashboard_view_mode', 'list');
 
   const scopedTickets = useMemo(() => {
-    const list = tickets.filter((tk) => isSessionInvolvedInTicket(session, tk));
+    const list = tickets.filter((tk) => isSessionInvolvedInTicket(session, tk, stores));
 
     return [...list].sort(
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
-  }, [tickets, session]);
+  }, [tickets, session, stores]);
 
   const myRequestsCount = scopedTickets.length;
   const openTicketsCount = scopedTickets.filter(
@@ -152,8 +152,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-sm font-bold text-slate-900">
-                {session.role === 'admin' ? 'All Raised Tickets' : 'My Raised Tickets'} (
-                {visibleTickets.length})
+                {session.role === 'admin'
+                  ? 'All Tickets'
+                  : session.role === 'driver'
+                    ? 'My Assigned Shipments'
+                    : 'My Store Tickets & Movements'}{' '}
+                ({visibleTickets.length})
               </h3>
               <div className="inline-flex items-center gap-1 ml-1">
                 {(
@@ -199,7 +203,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           {scopedTickets.length === 0 ? (
             <div className="py-10 text-center bg-slate-50 border border-dashed border-slate-200 rounded-2xl">
               <p className="text-sm font-medium text-slate-500">
-                No tickets raised yet. Create one from <strong>New Ticket</strong>.
+                {session.role === 'driver'
+                  ? 'No shipments assigned to you yet.'
+                  : 'No tickets or movements found yet. Create one from New Ticket.'}
               </p>
             </div>
           ) : visibleTickets.length === 0 ? (
