@@ -2253,6 +2253,8 @@ export default function App() {
             session={liveSession}
             stores={stores}
             users={users}
+            drivers={drivers}
+            onAssignDriver={handleAssignDriver}
             onConfirmTask={handleConfirmTask}
             onCancelTicket={handleCancelTicket}
             onReopenTicket={handleReopenTicket}
@@ -2322,6 +2324,9 @@ export default function App() {
             drivers={drivers}
             stores={stores}
             users={users}
+            session={liveSession}
+            onAssignDriver={handleAssignDriver}
+            onConfirmTask={handleConfirmTask}
             lang={lang}
           />
         )}

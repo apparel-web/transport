@@ -1,5 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { MovementTicket, PortalUser, StoreItem } from '../types';
+import {
+  MovementTicket,
+  PortalUser,
+  StoreItem,
+  TicketTaskKey,
+  UserSession,
+} from '../types';
 import {
   Truck,
   Package,
@@ -16,6 +22,7 @@ import {
   User,
   Eye,
   History,
+  Check,
 } from 'lucide-react';
 import {
   RouteMovementInfographic,
@@ -25,6 +32,7 @@ import {
   PendingActionInfo,
   formatTicketDateTime,
 } from './MovementInfographic';
+import { getTicketWorkflowTasks, WorkflowTaskView } from '../services/workflowTasks';
 
 export type TicketViewMode = 'details' | 'list' | 'content' | 'extra_small';
 
@@ -58,6 +66,58 @@ const STATUS_DOT_CLASSES: Record<PendingActionInfo['category'], string> = {
   closed: 'bg-emerald-500',
   rejected: 'bg-rose-500',
 };
+
+const QUICK_TASK_META: Record<
+  TicketTaskKey,
+  { label: string; buttonClass: string }
+> = {
+  originFacReceived: {
+    label: 'Received',
+    buttonClass: 'bg-amber-600 hover:bg-amber-700 text-white',
+  },
+  pickupStoreConfirmed: {
+    label: 'Collected',
+    buttonClass: 'bg-[#1e40af] hover:bg-blue-800 text-white',
+  },
+  pickupDriverConfirmed: {
+    label: 'Received',
+    buttonClass: 'bg-sky-600 hover:bg-sky-700 text-white',
+  },
+  driverDelivered: {
+    label: 'Delivered',
+    buttonClass: 'bg-emerald-600 hover:bg-emerald-700 text-white',
+  },
+  destFacReceived: {
+    label: 'Received',
+    buttonClass: 'bg-amber-600 hover:bg-amber-700 text-white',
+  },
+  destFacDeliveredToFinal: {
+    label: 'Delivered',
+    buttonClass: 'bg-emerald-600 hover:bg-emerald-700 text-white',
+  },
+  destFinalReceived: {
+    label: 'Received',
+    buttonClass: 'bg-emerald-600 hover:bg-emerald-700 text-white',
+  },
+};
+
+function getPrimaryActionTask(
+  ticket: MovementTicket,
+  session?: UserSession,
+  stores?: StoreItem[]
+): { taskKey: TicketTaskKey; task: WorkflowTaskView; label: string; buttonClass: string } | null {
+  if (!session) return null;
+  const tasks = getTicketWorkflowTasks(ticket, session, stores);
+  const nextTask = tasks.find((task) => task.canAct && task.key !== 'assign_driver');
+  if (!nextTask || nextTask.key === 'assign_driver') return null;
+  const meta = QUICK_TASK_META[nextTask.key];
+  return {
+    taskKey: nextTask.key,
+    task: nextTask,
+    label: meta.label,
+    buttonClass: meta.buttonClass,
+  };
+}
 
 /**
  * Persists selected ticket view mode per screen with 'list' as the default.
@@ -118,7 +178,7 @@ export const TicketViewModeSwitcher: React.FC<TicketViewModeSwitcherProps> = ({
             type="button"
             onClick={() => onChange(mode.id)}
             aria-pressed={active}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               active
                 ? 'bg-[#1e40af] text-white shadow-sm'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
@@ -138,7 +198,11 @@ interface TicketCollectionViewProps {
   viewMode: TicketViewMode;
   stores?: StoreItem[];
   users?: PortalUser[];
+  session?: UserSession;
+  drivers?: PortalUser[];
   onSelectTicket: (ticket: MovementTicket) => void;
+  onAssignDriver?: (ticketId: string, driverName: string) => void;
+  onConfirmTask?: (ticketId: string, taskKey: TicketTaskKey, note: string) => void;
   onOpenLogs?: (ticket: MovementTicket) => void;
   showActionButton?: boolean;
   actionLabel?: string;
@@ -149,70 +213,141 @@ export const TicketCollectionView: React.FC<TicketCollectionViewProps> = ({
   viewMode,
   stores,
   users,
+  session,
+  drivers,
   onSelectTicket,
+  onAssignDriver,
+  onConfirmTask,
   onOpenLogs,
   showActionButton = false,
   actionLabel = 'Details',
 }) => {
+  const isAdminWithAssign = Boolean(
+    session?.role === 'admin' && onAssignDriver && drivers && drivers.length > 0
+  );
+  const showQuickActionColumn = Boolean(onConfirmTask && session);
+
+  const renderDriverAssignSelect = (tk: MovementTicket, compact = true) => {
+    if (!isAdminWithAssign || !drivers || !onAssignDriver) return null;
+    const isLocked =
+      tk.status === 'completed' ||
+      tk.workflowStage === 'closed' ||
+      tk.status === 'cancelled' ||
+      tk.status === 'rejected';
+    if (isLocked) return null;
+
+    return (
+      <select
+        value={tk.assignedDriver || ''}
+        onClick={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
+        onChange={(e) => {
+          e.stopPropagation();
+          onAssignDriver(tk.id, e.target.value);
+        }}
+        aria-label={`Assign driver for ${tk.ticketNumber}`}
+        title={tk.assignedDriver ? `Driver: ${tk.assignedDriver}` : 'Assign Driver'}
+        className={`${
+          compact
+            ? 'max-w-[142px] px-2 py-1 text-[11px] rounded-lg'
+            : 'px-2.5 py-1.5 text-xs rounded-xl'
+        } border font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500/30 cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+          tk.assignedDriver
+            ? 'bg-slate-50 border-slate-200 text-slate-800 hover:border-blue-300'
+            : 'bg-blue-50 border-blue-300 text-[#1e40af] hover:bg-blue-100'
+        }`}
+      >
+        <option value="">Assign Driver...</option>
+        {drivers.map((d) => (
+          <option key={d.employeeId} value={d.fullName}>
+            {d.fullName}
+          </option>
+        ))}
+      </select>
+    );
+  };
+
   if (viewMode === 'details') {
     return (
       <div className="space-y-4">
-        {tickets.map((tk) => (
-          <div
-            key={tk.id}
-            className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => onSelectTicket(tk)}
-                  data-ticket-number={tk.ticketNumber}
-                  className="inline-flex items-center gap-1.5 font-mono font-extrabold text-sm text-[#1e40af] hover:text-blue-900 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-3 py-1 rounded-lg transition-all cursor-pointer"
-                  title="Click to open · Right-click to copy ticket number"
-                >
-                  <QrCode className="w-3.5 h-3.5" />
-                  <span>{tk.ticketNumber}</span>
-                  <ExternalLink className="w-3 h-3 opacity-70" />
-                </button>
+        {tickets.map((tk) => {
+          const quickAction = onConfirmTask
+            ? getPrimaryActionTask(tk, session, stores)
+            : null;
+          const driverDropdown = renderDriverAssignSelect(tk, false);
 
-                <StatusProgressStepper ticket={tk} />
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2.5">
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
-                  <CalendarClock className="w-3.5 h-3.5 text-slate-400" />
-                  {formatTicketDateTime(tk.createdAt)}
-                </span>
-                {onOpenLogs && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenLogs(tk)}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-white hover:bg-amber-50 border border-slate-300 hover:border-amber-300 text-slate-700 hover:text-amber-800 rounded-xl text-xs font-semibold transition-all cursor-pointer"
-                    title="View step-by-step time logs & PDF"
-                  >
-                    <History className="w-3.5 h-3.5" />
-                    <span>Logs</span>
-                  </button>
-                )}
-                {showActionButton && (
+          return (
+            <div
+              key={tk.id}
+              className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2.5">
                   <button
                     type="button"
                     onClick={() => onSelectTicket(tk)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#1e40af] hover:bg-blue-800 text-white rounded-xl text-xs font-semibold transition-all cursor-pointer"
+                    data-ticket-number={tk.ticketNumber}
+                    className="inline-flex items-center gap-1.5 font-mono font-extrabold text-sm text-[#1e40af] hover:text-blue-900 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-3 py-1 rounded-lg transition-all cursor-pointer whitespace-nowrap shrink-0"
+                    title="Click to open · Right-click to copy ticket number"
                   >
-                    <Eye className="w-3.5 h-3.5" />
-                    <span>{actionLabel}</span>
+                    <QrCode className="w-3.5 h-3.5" />
+                    <span>{tk.ticketNumber}</span>
+                    <ExternalLink className="w-3 h-3 opacity-70" />
                   </button>
-                )}
+
+                  <StatusProgressStepper ticket={tk} />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
+                    <CalendarClock className="w-3.5 h-3.5 text-slate-400" />
+                    {formatTicketDateTime(tk.createdAt)}
+                  </span>
+                  {driverDropdown}
+                  {quickAction && onConfirmTask && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onConfirmTask(tk.id, quickAction.taskKey, '');
+                      }}
+                      title={quickAction.task.actionLabel}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0 ${quickAction.buttonClass}`}
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>{quickAction.label}</span>
+                    </button>
+                  )}
+                  {onOpenLogs && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenLogs(tk)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-white hover:bg-amber-50 border border-slate-300 hover:border-amber-300 text-slate-700 hover:text-amber-800 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0"
+                      title="View step-by-step time logs & PDF"
+                    >
+                      <History className="w-3.5 h-3.5" />
+                      <span>Logs</span>
+                    </button>
+                  )}
+                  {showActionButton && (
+                    <button
+                      type="button"
+                      onClick={() => onSelectTicket(tk)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#1e40af] hover:bg-blue-800 text-white rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>{actionLabel}</span>
+                    </button>
+                  )}
+                </div>
               </div>
+
+              <PendingActionBadge ticket={tk} stores={stores} users={users} compact />
+
+              <RouteMovementInfographic ticket={tk} stores={stores} users={users} compact />
             </div>
-
-            <PendingActionBadge ticket={tk} stores={stores} users={users} compact />
-
-            <RouteMovementInfographic ticket={tk} stores={stores} users={users} compact />
-          </div>
-        ))}
+          );
+        })}
       </div>
     );
   }
@@ -230,6 +365,9 @@ export const TicketCollectionView: React.FC<TicketCollectionViewProps> = ({
               <th className="px-3 py-2 whitespace-nowrap">Pending From</th>
               <th className="px-3 py-2 whitespace-nowrap">Pending Task</th>
               <th className="px-3 py-2 whitespace-nowrap">Raised</th>
+              {showQuickActionColumn && (
+                <th className="px-3 py-2 text-right whitespace-nowrap">Action</th>
+              )}
               {onOpenLogs && (
                 <th className="px-3 py-2 text-right whitespace-nowrap">Logs</th>
               )}
@@ -249,6 +387,10 @@ export const TicketCollectionView: React.FC<TicketCollectionViewProps> = ({
                       pending.pendingWithMobile ? ` (${pending.pendingWithMobile})` : ''
                     }`
                   : pending.pendingWithRole;
+              const driverDropdown = renderDriverAssignSelect(tk, true);
+              const quickAction = onConfirmTask
+                ? getPrimaryActionTask(tk, session, stores)
+                : null;
 
               return (
                 <tr
@@ -256,7 +398,7 @@ export const TicketCollectionView: React.FC<TicketCollectionViewProps> = ({
                   onClick={() => onSelectTicket(tk)}
                   className="hover:bg-blue-50/40 cursor-pointer transition-colors"
                 >
-                  <td className="px-3 py-2 whitespace-nowrap">
+                  <td className="px-3 py-2 whitespace-nowrap tabular-nums">
                     <span
                       data-ticket-number={tk.ticketNumber}
                       title="Right-click to copy ticket number"
@@ -275,15 +417,17 @@ export const TicketCollectionView: React.FC<TicketCollectionViewProps> = ({
                     </div>
                   </td>
 
-                  <td className="px-3 py-2 whitespace-nowrap text-center font-semibold text-slate-700">
+                  <td className="px-3 py-2 whitespace-nowrap text-center font-semibold text-slate-700 tabular-nums">
                     {tk.cartons}
                   </td>
 
                   <td
-                    className="px-3 py-2 whitespace-nowrap max-w-[130px] text-slate-700"
+                    className="px-3 py-2 whitespace-nowrap max-w-[155px] text-slate-700"
                     title={tk.assignedDriver || 'Pending'}
                   >
-                    <div className="truncate">{tk.assignedDriver || 'Pending'}</div>
+                    {driverDropdown || (
+                      <div className="truncate">{tk.assignedDriver || 'Pending'}</div>
+                    )}
                   </td>
 
                   <td className="px-3 py-2 whitespace-nowrap" title={pendingFromTitle}>
@@ -330,9 +474,30 @@ export const TicketCollectionView: React.FC<TicketCollectionViewProps> = ({
                     )}
                   </td>
 
-                  <td className="px-3 py-2 whitespace-nowrap text-slate-500 text-[10.5px]">
+                  <td className="px-3 py-2 whitespace-nowrap text-slate-500 text-[10.5px] tabular-nums">
                     {formatTicketDateTime(tk.createdAt)}
                   </td>
+
+                  {showQuickActionColumn && (
+                    <td className="px-3 py-2 text-right whitespace-nowrap">
+                      {quickAction && onConfirmTask ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onConfirmTask(tk.id, quickAction.taskKey, '');
+                          }}
+                          title={quickAction.task.actionLabel}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10.5px] font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0 ${quickAction.buttonClass}`}
+                        >
+                          <Check className="w-3 h-3 shrink-0" />
+                          <span>{quickAction.label}</span>
+                        </button>
+                      ) : (
+                        <span className="text-[11px] text-slate-300 select-none">—</span>
+                      )}
+                    </td>
+                  )}
 
                   {onOpenLogs && (
                     <td className="px-3 py-2 text-right whitespace-nowrap">
@@ -342,7 +507,7 @@ export const TicketCollectionView: React.FC<TicketCollectionViewProps> = ({
                           e.stopPropagation();
                           onOpenLogs(tk);
                         }}
-                        className="inline-flex items-center gap-1 px-2 py-1 bg-slate-100 hover:bg-amber-50 border border-slate-200 hover:border-amber-300 text-slate-700 hover:text-amber-800 rounded-lg text-[10.5px] font-semibold transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2 py-1 bg-slate-100 hover:bg-amber-50 border border-slate-200 hover:border-amber-300 text-slate-700 hover:text-amber-800 rounded-lg text-[10.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
                         title="View step-by-step time logs & PDF"
                       >
                         <History className="w-3 h-3" />
@@ -365,6 +530,10 @@ export const TicketCollectionView: React.FC<TicketCollectionViewProps> = ({
         {tickets.map((tk) => {
           const pending = getTicketPendingInfo(tk, stores, users);
           const badgeClass = STATUS_BADGE_CLASSES[pending.category];
+          const driverDropdown = renderDriverAssignSelect(tk, true);
+          const quickAction = onConfirmTask
+            ? getPrimaryActionTask(tk, session, stores)
+            : null;
 
           return (
             <div
@@ -398,13 +567,13 @@ export const TicketCollectionView: React.FC<TicketCollectionViewProps> = ({
                     {tk.origin} <span className="text-slate-400 mx-0.5">→</span> {tk.destination}
                   </p>
                 </div>
-                <span className="text-[10.5px] text-slate-500 whitespace-nowrap shrink-0">
+                <span className="text-[10.5px] text-slate-500 whitespace-nowrap shrink-0 tabular-nums">
                   {formatTicketDateTime(tk.createdAt)}
                 </span>
               </div>
 
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
-                <span className="inline-flex items-center gap-1">
+                <span className="inline-flex items-center gap-1 tabular-nums">
                   <Package className="w-3 h-3 text-amber-600" />
                   <strong>{tk.cartons}</strong> ctns
                 </span>
@@ -425,20 +594,37 @@ export const TicketCollectionView: React.FC<TicketCollectionViewProps> = ({
                 </p>
               )}
 
-              {onOpenLogs && (
-                <div className="flex justify-end pt-0.5">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onOpenLogs(tk);
-                    }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 bg-white hover:bg-amber-50 border border-slate-200 hover:border-amber-300 text-slate-700 hover:text-amber-800 rounded-lg text-[10.5px] font-semibold transition-colors cursor-pointer"
-                    title="View step-by-step time logs & PDF"
-                  >
-                    <History className="w-3 h-3" />
-                    <span>Logs</span>
-                  </button>
+              {(driverDropdown || quickAction || onOpenLogs) && (
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-0.5">
+                  {driverDropdown}
+                  {quickAction && onConfirmTask && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onConfirmTask(tk.id, quickAction.taskKey, '');
+                      }}
+                      title={quickAction.task.actionLabel}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10.5px] font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0 ${quickAction.buttonClass}`}
+                    >
+                      <Check className="w-3 h-3 shrink-0" />
+                      <span>{quickAction.label}</span>
+                    </button>
+                  )}
+                  {onOpenLogs && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenLogs(tk);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 bg-white hover:bg-amber-50 border border-slate-200 hover:border-amber-300 text-slate-700 hover:text-amber-800 rounded-lg text-[10.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                      title="View step-by-step time logs & PDF"
+                    >
+                      <History className="w-3 h-3" />
+                      <span>Logs</span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -473,7 +659,7 @@ export const TicketCollectionView: React.FC<TicketCollectionViewProps> = ({
             <span className="text-[10.5px] text-slate-700 truncate flex-1 min-w-0">
               {tk.origin} → {tk.destination}
             </span>
-            <span className="text-[10px] font-semibold text-slate-500 shrink-0">
+            <span className="text-[10px] font-semibold text-slate-500 shrink-0 tabular-nums">
               {tk.cartons}c
             </span>
           </button>

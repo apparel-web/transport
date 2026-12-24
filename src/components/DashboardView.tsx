@@ -15,6 +15,8 @@ interface DashboardViewProps {
   session: UserSession;
   stores?: StoreItem[];
   users?: PortalUser[];
+  drivers?: PortalUser[];
+  onAssignDriver?: (ticketId: string, driverName: string) => void;
   onConfirmTask?: (ticketId: string, taskKey: TicketTaskKey, note: string) => void;
   onCancelTicket?: (ticketId: string, reason: string) => void;
   onReopenTicket?: (ticketId: string) => void;
@@ -27,6 +29,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   session,
   stores,
   users,
+  drivers,
+  onAssignDriver,
   onConfirmTask,
   onCancelTicket,
   onReopenTicket,
@@ -218,7 +222,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               viewMode={viewMode}
               stores={stores}
               users={users}
+              session={session}
+              drivers={drivers}
               onSelectTicket={handleViewTicket}
+              onAssignDriver={onAssignDriver}
+              onConfirmTask={onConfirmTask}
               showActionButton
               actionLabel="Details"
             />

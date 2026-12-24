@@ -525,7 +525,11 @@ export const AdminTicketsView: React.FC<AdminTicketsViewProps> = ({
             viewMode={viewMode}
             stores={stores}
             users={users}
+            session={session}
+            drivers={drivers}
             onSelectTicket={(tk) => handleOpenDetails(tk.id)}
+            onAssignDriver={onAssignDriver}
+            onConfirmTask={onConfirmTask}
             showActionButton
             actionLabel="Details"
           />

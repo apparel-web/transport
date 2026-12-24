@@ -1,5 +1,12 @@
 import React, { useState, useMemo } from 'react';
-import { MovementTicket, Language, PortalUser, StoreItem } from '../types';
+import {
+  MovementTicket,
+  Language,
+  PortalUser,
+  StoreItem,
+  UserSession,
+  TicketTaskKey,
+} from '../types';
 import { translations } from '../i18n/translations';
 import {
   Download,
@@ -29,6 +36,9 @@ interface ReportsViewProps {
   drivers: PortalUser[];
   stores: StoreItem[];
   users?: PortalUser[];
+  session?: UserSession;
+  onAssignDriver?: (ticketId: string, driverName: string) => void;
+  onConfirmTask?: (ticketId: string, taskKey: TicketTaskKey, note: string) => void;
   lang: Language;
 }
 
@@ -37,6 +47,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   drivers,
   stores,
   users,
+  session,
+  onAssignDriver,
+  onConfirmTask,
   lang,
 }) => {
   const t = translations[lang];
@@ -267,7 +280,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               viewMode={viewMode}
               stores={stores}
               users={users}
+              session={session}
+              drivers={drivers}
               onSelectTicket={setSelectedTicket}
+              onAssignDriver={onAssignDriver}
+              onConfirmTask={onConfirmTask}
               onOpenLogs={setLogsTicket}
             />
           )}
@@ -334,7 +351,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         ticket={selectedTicket}
         stores={stores}
         users={users}
+        session={session}
         onClose={() => setSelectedTicket(null)}
+        onConfirmTask={onConfirmTask}
       />
 
       <TicketLogsModal
