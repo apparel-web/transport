@@ -48,8 +48,64 @@ service cloud.firestore {
       ];
     }
 
-    function isValidTicket(data) {
-      let allowedKeys = [
+    function isValidTicketCore(data) {
+      return data.id is string && isValidId(data.id)
+        && data.ticketNumber is string && data.ticketNumber.size() >= 1 && data.ticketNumber.size() <= 40 && data.ticketNumber.matches('^[A-Z0-9_\\-]+$')
+        && data.origin is string && data.origin.size() <= 200
+        && data.destination is string && data.destination.size() <= 200
+        && (!('store' in data) || (data.store is string && data.store.size() <= 200))
+        && data.cartons is number && data.cartons >= 0 && data.cartons <= 1000000
+        && data.status is string && isValidTicketStatus(data.status)
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.createdBy is string && data.createdBy.size() <= 200
+        && (!('properlyPacked' in data) || data.properlyPacked is bool)
+        && (!('properlyMarked' in data) || data.properlyMarked is bool)
+        && (!('remarks' in data) || (data.remarks is string && data.remarks.size() <= 1000));
+    }
+
+    function isValidTicketWorkflow(data) {
+      return (!('workflowStage' in data) || (data.workflowStage is string && isValidWorkflowStage(data.workflowStage)))
+        && (!('previousStatus' in data) || (data.previousStatus is string && isValidTicketStatus(data.previousStatus)))
+        && (!('previousWorkflowStage' in data) || (data.previousWorkflowStage is string && isValidWorkflowStage(data.previousWorkflowStage)))
+        && (!('useFacilitatingStore' in data) || data.useFacilitatingStore is bool)
+        && (!('useOriginFacilitating' in data) || data.useOriginFacilitating is bool)
+        && (!('useDestFacilitating' in data) || data.useDestFacilitating is bool)
+        && (!('originFacilitatingStore' in data) || (data.originFacilitatingStore is string && data.originFacilitatingStore.size() <= 200))
+        && (!('destFacilitatingStore' in data) || (data.destFacilitatingStore is string && data.destFacilitatingStore.size() <= 200))
+        && (!('closedAt' in data) || (data.closedAt is string && data.closedAt.size() <= 64))
+        && (!('assignedDriver' in data) || (data.assignedDriver is string && data.assignedDriver.size() <= 200))
+        && (!('assignedDriverEmployeeId' in data) || (data.assignedDriverEmployeeId is string && data.assignedDriverEmployeeId.size() <= 64))
+        && (!('cancelledAt' in data) || (data.cancelledAt is string && data.cancelledAt.size() <= 64))
+        && (!('cancelledBy' in data) || (data.cancelledBy is string && data.cancelledBy.size() <= 200))
+        && (!('cancelReason' in data) || (data.cancelReason is string && data.cancelReason.size() <= 500))
+        && (!('originHandover' in data) || data.originHandover is map)
+        && (!('destHandover' in data) || data.destHandover is map)
+        && (!('originEmployee' in data) || data.originEmployee is map)
+        && (!('destinationEmployee' in data) || data.destinationEmployee is map)
+        && (!('taskConfirmations' in data) || data.taskConfirmations is map)
+        && (!('stageLogs' in data) || (data.stageLogs is list && data.stageLogs.size() <= 60 && (data.stageLogs.size() == 0 || data.stageLogs[0] is map)));
+    }
+
+    function isValidTicketContacts(data) {
+      return (!('originFacilitatingContactMobile' in data) || (data.originFacilitatingContactMobile is string && data.originFacilitatingContactMobile.size() <= 64))
+        && (!('originFacilitatingContactEmail' in data) || (data.originFacilitatingContactEmail is string && data.originFacilitatingContactEmail.size() <= 200))
+        && (!('destFacilitatingContactMobile' in data) || (data.destFacilitatingContactMobile is string && data.destFacilitatingContactMobile.size() <= 64))
+        && (!('destFacilitatingContactEmail' in data) || (data.destFacilitatingContactEmail is string && data.destFacilitatingContactEmail.size() <= 200))
+        && (!('createdByEmployeeId' in data) || (data.createdByEmployeeId is string && data.createdByEmployeeId.size() <= 64))
+        && (!('createdByDesignation' in data) || (data.createdByDesignation is string && data.createdByDesignation.size() <= 200))
+        && (!('createdByMobile' in data) || (data.createdByMobile is string && data.createdByMobile.size() <= 64))
+        && (!('contactEmail' in data) || (data.contactEmail is string && data.contactEmail.size() <= 200))
+        && (!('contactMobile' in data) || (data.contactMobile is string && data.contactMobile.size() <= 64))
+        && (!('originContactMobile' in data) || (data.originContactMobile is string && data.originContactMobile.size() <= 64))
+        && (!('originContactEmail' in data) || (data.originContactEmail is string && data.originContactEmail.size() <= 200))
+        && (!('destinationContactMobile' in data) || (data.destinationContactMobile is string && data.destinationContactMobile.size() <= 64))
+        && (!('destinationContactEmail' in data) || (data.destinationContactEmail is string && data.destinationContactEmail.size() <= 200))
+        && (!('storeContactMobile' in data) || (data.storeContactMobile is string && data.storeContactMobile.size() <= 64))
+        && (!('storeContactEmail' in data) || (data.storeContactEmail is string && data.storeContactEmail.size() <= 200));
+    }
+
+    function isValidTicketCreateKeys(data) {
+      let keysPart1 = [
         'id',
         'ticketNumber',
         'origin',
@@ -73,7 +129,9 @@ service cloud.firestore {
         'properlyMarked',
         'remarks',
         'status',
-        'createdAt',
+        'createdAt'
+      ];
+      let keysPart2 = [
         'createdBy',
         'createdByEmployeeId',
         'createdByDesignation',
@@ -98,55 +156,13 @@ service cloud.firestore {
         'previousStatus',
         'previousWorkflowStage'
       ];
-      return data.keys().hasAll(['id', 'ticketNumber', 'origin', 'destination', 'cartons', 'status', 'createdAt', 'createdBy'])
-        && data.keys().hasOnly(allowedKeys)
-        && data.id is string && isValidId(data.id)
-        && data.ticketNumber is string && data.ticketNumber.size() >= 1 && data.ticketNumber.size() <= 40 && data.ticketNumber.matches('^[A-Z0-9_\\-]+$')
-        && data.origin is string && data.origin.size() <= 200
-        && data.destination is string && data.destination.size() <= 200
-        && isOptString(data, 'store', 200)
-        && data.cartons is number && data.cartons >= 0 && data.cartons <= 1000000
-        && data.status is string && isValidTicketStatus(data.status)
-        && (!('workflowStage' in data) || (data.workflowStage is string && isValidWorkflowStage(data.workflowStage)))
-        && (!('previousStatus' in data) || (data.previousStatus is string && isValidTicketStatus(data.previousStatus)))
-        && (!('previousWorkflowStage' in data) || (data.previousWorkflowStage is string && isValidWorkflowStage(data.previousWorkflowStage)))
-        && isOptBool(data, 'properlyPacked')
-        && isOptBool(data, 'properlyMarked')
-        && isOptBool(data, 'useFacilitatingStore')
-        && isOptBool(data, 'useOriginFacilitating')
-        && isOptBool(data, 'useDestFacilitating')
-        && isOptString(data, 'originFacilitatingStore', 200)
-        && isOptString(data, 'originFacilitatingContactMobile', 64)
-        && isOptString(data, 'originFacilitatingContactEmail', 200)
-        && isOptString(data, 'destFacilitatingStore', 200)
-        && isOptString(data, 'destFacilitatingContactMobile', 64)
-        && isOptString(data, 'destFacilitatingContactEmail', 200)
-        && isOptString(data, 'remarks', 1000)
-        && data.createdAt is string && data.createdAt.size() <= 64
-        && data.createdBy is string && data.createdBy.size() <= 200
-        && isOptString(data, 'createdByEmployeeId', 64)
-        && isOptString(data, 'createdByDesignation', 200)
-        && isOptString(data, 'createdByMobile', 64)
-        && isOptString(data, 'closedAt', 64)
-        && isOptString(data, 'contactEmail', 200)
-        && isOptString(data, 'contactMobile', 64)
-        && isOptString(data, 'originContactMobile', 64)
-        && isOptString(data, 'originContactEmail', 200)
-        && isOptString(data, 'destinationContactMobile', 64)
-        && isOptString(data, 'destinationContactEmail', 200)
-        && isOptString(data, 'storeContactMobile', 64)
-        && isOptString(data, 'storeContactEmail', 200)
-        && isOptString(data, 'assignedDriver', 200)
-        && isOptString(data, 'assignedDriverEmployeeId', 64)
-        && isOptString(data, 'cancelledAt', 64)
-        && isOptString(data, 'cancelledBy', 200)
-        && isOptString(data, 'cancelReason', 500)
-        && (!('originHandover' in data) || data.originHandover is map)
-        && (!('destHandover' in data) || data.destHandover is map)
-        && (!('originEmployee' in data) || data.originEmployee is map)
-        && (!('destinationEmployee' in data) || data.destinationEmployee is map)
-        && (!('taskConfirmations' in data) || data.taskConfirmations is map)
-        && (!('stageLogs' in data) || (data.stageLogs is list && data.stageLogs.size() <= 60 && (data.stageLogs.size() == 0 || data.stageLogs[0] is map)));
+      return data.keys().removeAll(keysPart1).hasOnly(keysPart2);
+    }
+
+    function isValidTicket(data) {
+      return isValidTicketCore(data)
+        && isValidTicketWorkflow(data)
+        && isValidTicketContacts(data);
     }
 
     function isValidNotification(data) {
@@ -271,12 +287,31 @@ service cloud.firestore {
     match /tickets/{ticketId} {
       allow list: if request.query.limit <= 250;
       allow get: if isValidId(ticketId);
-      allow create: if isValidId(ticketId) && isValidTicket(incoming()) && incoming().id == ticketId;
+      allow create: if isValidId(ticketId) && isValidTicketCreateKeys(incoming()) && isValidTicket(incoming()) && incoming().id == ticketId;
       allow update: if isValidId(ticketId)
         && isValidTicket(incoming())
         && incoming().id == existing().id
         && incoming().ticketNumber == existing().ticketNumber
-        && incoming().createdAt == existing().createdAt;
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'workflowStage',
+          'status',
+          'closedAt',
+          'assignedDriver',
+          'assignedDriverEmployeeId',
+          'taskConfirmations',
+          'stageLogs',
+          'originEmployee',
+          'destinationEmployee',
+          'originHandover',
+          'destHandover',
+          'cancelledAt',
+          'cancelledBy',
+          'cancelReason',
+          'previousStatus',
+          'previousWorkflowStage',
+          'remarks'
+        ]);
       allow delete: if isValidId(ticketId);
     }
 

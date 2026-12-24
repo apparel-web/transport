@@ -9,7 +9,7 @@ Note: Users should review and harden these rules (e.g., enabling Firebase Auth) 
 1. Every document ID in `/tickets/{ticketId}`, `/notifications/{notificationId}`, `/settings/{settingId}`, and `/users_roster/{employeeId}` must match `^[a-zA-Z0-9_\-]+$` and be at most 128 characters.
 2. Every ticket must include `id`, `ticketNumber`, `origin`, `destination`, `cartons`, `status`, `createdAt`, `createdBy` and must only use allowed keys and bounded sizes.
 3. Ticket `status` and `workflowStage` must belong to their strict enum allowlists.
-4. Ticket `stageLogs` list size must be bounded (`<= 100`).
+4. Ticket `stageLogs` list size must be bounded (`<= 60`).
 5. Ticket `id`, `ticketNumber`, and `createdAt` are immutable once created.
 6. Every notification must include `id`, `title`, `message`, `createdAt`, `read` with strict types and bounded lengths.
 7. Passwords are NEVER stored inside `/users_roster/{employeeId}` or `/settings/users_roster_*` (blocked via `hasOnly` allowlist).

@@ -401,7 +401,11 @@ function normalizeTickets(raw: unknown): MovementTicket[] {
         ? { previousStatus: tk.previousStatus as TicketStatus }
         : {}),
       ...(typeof tk.previousWorkflowStage === 'string'
-        ? { previousWorkflowStage: tk.previousWorkflowStage as WorkflowStage }
+        ? {
+            previousWorkflowStage: (tk.previousWorkflowStage === 'handed_over_to_facilitating'
+              ? 'handed_over_by_facilitating_to_driver'
+              : tk.previousWorkflowStage) as WorkflowStage,
+          }
         : {}),
       createdAt: typeof tk.createdAt === 'string' ? tk.createdAt : new Date().toISOString(),
       createdBy: typeof tk.createdBy === 'string' ? tk.createdBy : 'Admin',
@@ -1237,12 +1241,17 @@ export default function App() {
       target
     );
     setNotifications((n) => [updNotif, ...n]);
-    patchTicketInFirestore(id, {
-      workflowStage: stage,
-      status,
-      ...(closedAt ? { closedAt } : {}),
-      stageLogs: updated.stageLogs,
-    }).catch(reportFirebaseError);
+    patchTicketInFirestore(
+      id,
+      {
+        workflowStage: stage,
+        status,
+        ...(closedAt ? { closedAt } : {}),
+        stageLogs: updated.stageLogs,
+      },
+      [],
+      updated
+    ).catch(reportFirebaseError);
     saveNotificationsBatchToFirestore([updNotif]).catch(reportFirebaseError);
   };
 
@@ -1300,7 +1309,8 @@ export default function App() {
         ? matchedDriver?.employeeId
           ? []
           : ['assignedDriverEmployeeId']
-        : ['assignedDriver', 'assignedDriverEmployeeId']
+        : ['assignedDriver', 'assignedDriverEmployeeId'],
+      updated
     ).catch(reportFirebaseError);
 
     if (!driverName) return;
@@ -1661,13 +1671,18 @@ export default function App() {
     };
 
     setTickets((prev) => prev.map((item) => (item.id === ticketId ? updatedTicket : item)));
-    patchTicketInFirestore(ticketId, {
-      taskConfirmations: nextConf,
-      workflowStage: nextStage,
-      status: nextStatus,
-      ...(closedAt ? { closedAt } : {}),
-      stageLogs: nextLogs,
-    }).catch(reportFirebaseError);
+    patchTicketInFirestore(
+      ticketId,
+      {
+        taskConfirmations: nextConf,
+        workflowStage: nextStage,
+        status: nextStatus,
+        ...(closedAt ? { closedAt } : {}),
+        stageLogs: nextLogs,
+      },
+      [],
+      updatedTicket
+    ).catch(reportFirebaseError);
     if (newNotifs.length > 0) {
       setNotifications((prev) => [...newNotifs, ...prev]);
       saveNotificationsBatchToFirestore(newNotifs).catch(reportFirebaseError);
@@ -1702,7 +1717,9 @@ export default function App() {
         id,
         target === 'origin_person'
           ? { originEmployee: person }
-          : { destinationEmployee: person }
+          : { destinationEmployee: person },
+        [],
+        personUpdated
       ).catch(reportFirebaseError);
       return;
     }
@@ -1784,13 +1801,18 @@ export default function App() {
             'dest_fac'
           );
     setNotifications((n) => [notif, ...n]);
-    patchTicketInFirestore(id, {
-      ...(target === 'origin' ? { originHandover: details } : { destHandover: details }),
-      taskConfirmations: updatedConf,
-      workflowStage: nextStage,
-      status: nextStatus,
-      stageLogs: updated.stageLogs,
-    }).catch(reportFirebaseError);
+    patchTicketInFirestore(
+      id,
+      {
+        ...(target === 'origin' ? { originHandover: details } : { destHandover: details }),
+        taskConfirmations: updatedConf,
+        workflowStage: nextStage,
+        status: nextStatus,
+        stageLogs: updated.stageLogs,
+      },
+      [],
+      updated
+    ).catch(reportFirebaseError);
     saveNotificationsBatchToFirestore([notif]).catch(reportFirebaseError);
   };
 
@@ -1859,7 +1881,8 @@ export default function App() {
         previousWorkflowStage: tk.workflowStage || 'ticket_raised',
         stageLogs: updated.stageLogs,
       },
-      cleanReason ? [] : ['cancelReason']
+      cleanReason ? [] : ['cancelReason'],
+      updated
     ).catch(reportFirebaseError);
     saveNotificationsBatchToFirestore([cancelNotif]).catch(reportFirebaseError);
   };
@@ -1915,7 +1938,8 @@ export default function App() {
         workflowStage: restoredStage,
         stageLogs: updated.stageLogs,
       },
-      ['cancelledAt', 'cancelledBy', 'cancelReason', 'previousStatus', 'previousWorkflowStage']
+      ['cancelledAt', 'cancelledBy', 'cancelReason', 'previousStatus', 'previousWorkflowStage'],
+      updated
     ).catch(reportFirebaseError);
     saveNotificationsBatchToFirestore([reopenNotif]).catch(reportFirebaseError);
   };

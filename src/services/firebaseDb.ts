@@ -130,12 +130,14 @@ function sanitizeId(raw: string): string {
 
 function stripUndefined<T>(value: T): T {
   if (Array.isArray(value)) {
-    return value.map((item) => stripUndefined(item)) as unknown as T;
+    return value
+      .filter((item) => item !== undefined && item !== null)
+      .map((item) => stripUndefined(item)) as unknown as T;
   }
   if (value && typeof value === 'object') {
     const out: Record<string, unknown> = {};
     Object.entries(value as Record<string, unknown>).forEach(([k, v]) => {
-      if (v !== undefined) {
+      if (v !== undefined && v !== null) {
         out[k] = stripUndefined(v);
       }
     });
@@ -148,19 +150,140 @@ function truncate(val: unknown, maxLen: number): string {
   return String(val ?? '').slice(0, maxLen);
 }
 
+const VALID_TICKET_STATUSES = new Set([
+  'pending',
+  'in_progress',
+  'approved',
+  'completed',
+  'rejected',
+  'cancelled',
+]);
+
+const VALID_WORKFLOW_STAGES = new Set([
+  'ticket_raised',
+  'handed_over_to_origin_facilitating',
+  'driver_assigned',
+  'handed_over_by_facilitating_to_driver',
+  'collected_by_driver',
+  'dropoff_facilitating',
+  'pod_pending',
+  'closed',
+]);
+
+const TICKET_STRING_MAX_LENGTHS: Record<string, number> = {
+  store: 200,
+  originFacilitatingStore: 200,
+  originFacilitatingContactMobile: 64,
+  originFacilitatingContactEmail: 200,
+  destFacilitatingStore: 200,
+  destFacilitatingContactMobile: 64,
+  destFacilitatingContactEmail: 200,
+  remarks: 1000,
+  closedAt: 64,
+  createdBy: 200,
+  createdByEmployeeId: 64,
+  createdByDesignation: 200,
+  createdByMobile: 64,
+  contactEmail: 200,
+  contactMobile: 64,
+  originContactMobile: 64,
+  originContactEmail: 200,
+  destinationContactMobile: 64,
+  destinationContactEmail: 200,
+  storeContactMobile: 64,
+  storeContactEmail: 200,
+  assignedDriver: 200,
+  assignedDriverEmployeeId: 64,
+  cancelledAt: 64,
+  cancelledBy: 200,
+  cancelReason: 500,
+};
+
+const ALLOWED_TICKET_KEYS = new Set<string>([
+  'id',
+  'ticketNumber',
+  'origin',
+  'destination',
+  'store',
+  'useFacilitatingStore',
+  'useOriginFacilitating',
+  'originFacilitatingStore',
+  'originFacilitatingContactMobile',
+  'originFacilitatingContactEmail',
+  'originHandover',
+  'useDestFacilitating',
+  'destFacilitatingStore',
+  'destFacilitatingContactMobile',
+  'destFacilitatingContactEmail',
+  'destHandover',
+  'workflowStage',
+  'closedAt',
+  'cartons',
+  'properlyPacked',
+  'properlyMarked',
+  'remarks',
+  'status',
+  'createdAt',
+  'createdBy',
+  'createdByEmployeeId',
+  'createdByDesignation',
+  'createdByMobile',
+  'originEmployee',
+  'destinationEmployee',
+  'contactEmail',
+  'contactMobile',
+  'originContactMobile',
+  'originContactEmail',
+  'destinationContactMobile',
+  'destinationContactEmail',
+  'storeContactMobile',
+  'storeContactEmail',
+  'assignedDriver',
+  'assignedDriverEmployeeId',
+  'taskConfirmations',
+  'stageLogs',
+  'cancelledAt',
+  'cancelledBy',
+  'cancelReason',
+  'previousStatus',
+  'previousWorkflowStage',
+]);
+
+function normalizeWorkflowStageValue(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  const mapped =
+    trimmed === 'handed_over_to_facilitating'
+      ? 'handed_over_by_facilitating_to_driver'
+      : trimmed;
+  return VALID_WORKFLOW_STAGES.has(mapped) ? mapped : undefined;
+}
+
+function normalizeTicketStatusValue(raw: unknown, fallback?: string): string | undefined {
+  if (typeof raw === 'string' && VALID_TICKET_STATUSES.has(raw.trim())) {
+    return raw.trim();
+  }
+  return fallback;
+}
+
 function compactStageLogs(stageLogs: MovementTicket['stageLogs']) {
   if (!Array.isArray(stageLogs)) return undefined;
-  return stageLogs.slice(-60).map((entry) =>
-    stripUndefined({
-      ...entry,
-      step: truncate(entry.step, 120),
-      actorRole: truncate(entry.actorRole, 80),
-      actorName: truncate(entry.actorName, 160),
-      ...(entry.actorEmployeeId ? { actorEmployeeId: truncate(entry.actorEmployeeId, 64) } : {}),
-      timestamp: truncate(entry.timestamp, 64),
-      ...(entry.note ? { note: truncate(entry.note, 300) } : {}),
-    })
-  );
+  return stageLogs
+    .filter((entry) => Boolean(entry && typeof entry === 'object'))
+    .slice(-60)
+    .map((entry) =>
+      stripUndefined({
+        id: truncate(entry.id || 'log_' + Math.random().toString(36).slice(2, 9), 64),
+        step: truncate(entry.step, 120),
+        actorRole: truncate(entry.actorRole, 80),
+        actorName: truncate(entry.actorName, 160),
+        ...(entry.actorEmployeeId
+          ? { actorEmployeeId: truncate(entry.actorEmployeeId, 64) }
+          : {}),
+        timestamp: truncate(entry.timestamp, 64),
+        ...(entry.note ? { note: truncate(entry.note, 300) } : {}),
+      })
+    );
 }
 
 function normalizeTicketForFirestore(tk: MovementTicket): Record<string, unknown> {
@@ -169,9 +292,12 @@ function normalizeTicketForFirestore(tk: MovementTicket): Record<string, unknown
     .toUpperCase()
     .replace(/[^A-Z0-9_-]/g, '-');
   const stageLogs = compactStageLogs(tk.stageLogs);
+  const workflowStage = normalizeWorkflowStageValue(tk.workflowStage);
+  const previousWorkflowStage = normalizeWorkflowStageValue(tk.previousWorkflowStage);
+  const status = normalizeTicketStatusValue(tk.status, 'pending')!;
+  const previousStatus = normalizeTicketStatusValue(tk.previousStatus);
 
-  return stripUndefined({
-    ...tk,
+  const sanitized: Record<string, unknown> = {
     id,
     ticketNumber: ticketNumber || 'MVT-0000',
     origin: truncate(tk.origin, 200),
@@ -181,11 +307,74 @@ function normalizeTicketForFirestore(tk: MovementTicket): Record<string, unknown
     properlyPacked: Boolean(tk.properlyPacked),
     properlyMarked: Boolean(tk.properlyMarked),
     remarks: truncate(tk.remarks || '', 1000),
+    status,
     createdAt: truncate(tk.createdAt || new Date().toISOString(), 64),
     createdBy: truncate(tk.createdBy || 'Admin', 200),
-    ...(tk.cancelReason ? { cancelReason: truncate(tk.cancelReason, 500) } : {}),
+    ...(workflowStage ? { workflowStage } : {}),
+    ...(previousStatus ? { previousStatus } : {}),
+    ...(previousWorkflowStage ? { previousWorkflowStage } : {}),
     ...(stageLogs ? { stageLogs } : {}),
+  };
+
+  Object.entries(tk as unknown as Record<string, unknown>).forEach(([key, val]) => {
+    if (!ALLOWED_TICKET_KEYS.has(key) || key in sanitized) return;
+    if (val === undefined || val === null) return;
+    if (key in TICKET_STRING_MAX_LENGTHS) {
+      sanitized[key] = truncate(val, TICKET_STRING_MAX_LENGTHS[key]);
+    } else if (
+      key === 'useFacilitatingStore' ||
+      key === 'useOriginFacilitating' ||
+      key === 'useDestFacilitating'
+    ) {
+      sanitized[key] = Boolean(val);
+    } else if (typeof val === 'object') {
+      sanitized[key] = stripUndefined(val);
+    }
   });
+
+  return stripUndefined(sanitized);
+}
+
+function normalizeTicketPatchChanges(
+  changes: Record<string, unknown>
+): { patch: Record<string, unknown>; autoClearKeys: string[] } {
+  const patch: Record<string, unknown> = {};
+  const autoClearKeys: string[] = [];
+
+  Object.entries(changes).forEach(([key, val]) => {
+    if (!ALLOWED_TICKET_KEYS.has(key)) return;
+    if (val === undefined) return;
+    if (val === null) {
+      autoClearKeys.push(key);
+      return;
+    }
+    if (key === 'stageLogs') {
+      const compacted = compactStageLogs(val as MovementTicket['stageLogs']);
+      if (compacted) patch.stageLogs = compacted;
+      return;
+    }
+    if (key === 'workflowStage' || key === 'previousWorkflowStage') {
+      const normalizedStage = normalizeWorkflowStageValue(val);
+      if (normalizedStage) patch[key] = normalizedStage;
+      return;
+    }
+    if (key === 'status' || key === 'previousStatus') {
+      const normalizedStatus = normalizeTicketStatusValue(val);
+      if (normalizedStatus) patch[key] = normalizedStatus;
+      return;
+    }
+    if (key in TICKET_STRING_MAX_LENGTHS) {
+      patch[key] = truncate(val, TICKET_STRING_MAX_LENGTHS[key]);
+      return;
+    }
+    if (typeof val === 'object') {
+      patch[key] = stripUndefined(val);
+      return;
+    }
+    patch[key] = val;
+  });
+
+  return { patch: stripUndefined(patch), autoClearKeys };
 }
 
 function normalizeNotificationForFirestore(
@@ -334,27 +523,65 @@ export async function saveTicketToFirestore(ticket: MovementTicket): Promise<voi
   }
 }
 
+function isPermissionOrMissingError(error: unknown): boolean {
+  const code = (error as { code?: string } | null)?.code || '';
+  const msg = error instanceof Error ? error.message : String(error);
+  return (
+    code === 'permission-denied' ||
+    code === 'not-found' ||
+    msg.includes('Missing or insufficient permissions') ||
+    msg.includes('No document to update')
+  );
+}
+
 export async function patchTicketInFirestore(
   ticketId: string,
   changes: Record<string, unknown>,
-  clearKeys: string[] = []
+  clearKeys: string[] = [],
+  fallbackTicket?: MovementTicket
 ): Promise<void> {
   const id = sanitizeId(ticketId);
   const path = `tickets/${id}`;
-  const cleanChanges: Record<string, unknown> = stripUndefined(
-    changes.stageLogs
-      ? {
-          ...changes,
-          stageLogs: compactStageLogs(changes.stageLogs as MovementTicket['stageLogs']),
-        }
-      : changes
-  );
-  clearKeys.forEach((k) => {
-    cleanChanges[k] = deleteField();
+  const docRef = doc(db, 'tickets', id);
+  const { patch, autoClearKeys } = normalizeTicketPatchChanges(changes);
+  const cleanChanges: Record<string, unknown> = { ...patch };
+
+  [...clearKeys, ...autoClearKeys].forEach((k) => {
+    if (ALLOWED_TICKET_KEYS.has(k)) {
+      cleanChanges[k] = deleteField();
+    }
   });
+
+  if (Object.keys(cleanChanges).length === 0) return;
+
   try {
-    await updateDoc(doc(db, 'tickets', id), cleanChanges);
+    await updateDoc(docRef, cleanChanges);
   } catch (error) {
+    if (fallbackTicket && isPermissionOrMissingError(error)) {
+      try {
+        const repaired = normalizeTicketForFirestore({
+          ...fallbackTicket,
+          id,
+        });
+        const existingSnap = await getDoc(docRef);
+        if (existingSnap.exists()) {
+          const serverData = existingSnap.data() as Record<string, unknown>;
+          if (typeof serverData.id === 'string' && serverData.id) {
+            repaired.id = serverData.id;
+          }
+          if (typeof serverData.ticketNumber === 'string' && serverData.ticketNumber) {
+            repaired.ticketNumber = serverData.ticketNumber;
+          }
+          if (typeof serverData.createdAt === 'string' && serverData.createdAt) {
+            repaired.createdAt = serverData.createdAt;
+          }
+        }
+        await setDoc(docRef, repaired);
+        return;
+      } catch (repairError) {
+        handleFirestoreError(repairError, OperationType.UPDATE, path);
+      }
+    }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
@@ -776,7 +1003,7 @@ export interface CloudUserCredential {
 function normalizeCredentialDocId(employeeId: string): string {
   const cleaned = String(employeeId ?? '').trim().toLowerCase().replace(/\s+/g, '');
   const stripped = cleaned.replace(/^0+/, '');
-  return sanitizeId(stripped || cleaned);
+  return sanitizeId(stripped || cleaned).slice(0, 64);
 }
 
 /**

@@ -10,6 +10,17 @@
         "origin": { "type": "string", "maxLength": 200 },
         "destination": { "type": "string", "maxLength": 200 },
         "store": { "type": "string", "maxLength": 200 },
+        "useFacilitatingStore": { "type": "boolean" },
+        "useOriginFacilitating": { "type": "boolean" },
+        "originFacilitatingStore": { "type": "string", "maxLength": 200 },
+        "originFacilitatingContactMobile": { "type": "string", "maxLength": 64 },
+        "originFacilitatingContactEmail": { "type": "string", "maxLength": 200 },
+        "originHandover": { "type": "object" },
+        "useDestFacilitating": { "type": "boolean" },
+        "destFacilitatingStore": { "type": "string", "maxLength": 200 },
+        "destFacilitatingContactMobile": { "type": "string", "maxLength": 64 },
+        "destFacilitatingContactEmail": { "type": "string", "maxLength": 200 },
+        "destHandover": { "type": "object" },
         "cartons": { "type": "number" },
         "properlyPacked": { "type": "boolean" },
         "properlyMarked": { "type": "boolean" },
@@ -31,16 +42,46 @@
             "closed"
           ]
         },
+        "closedAt": { "type": "string", "maxLength": 64 },
         "createdAt": { "type": "string", "maxLength": 64 },
         "createdBy": { "type": "string", "maxLength": 200 },
+        "createdByEmployeeId": { "type": "string", "maxLength": 64 },
+        "createdByDesignation": { "type": "string", "maxLength": 200 },
+        "createdByMobile": { "type": "string", "maxLength": 64 },
+        "originEmployee": { "type": "object" },
+        "destinationEmployee": { "type": "object" },
+        "contactEmail": { "type": "string", "maxLength": 200 },
+        "contactMobile": { "type": "string", "maxLength": 64 },
+        "originContactMobile": { "type": "string", "maxLength": 64 },
+        "originContactEmail": { "type": "string", "maxLength": 200 },
+        "destinationContactMobile": { "type": "string", "maxLength": 64 },
+        "destinationContactEmail": { "type": "string", "maxLength": 200 },
+        "storeContactMobile": { "type": "string", "maxLength": 64 },
+        "storeContactEmail": { "type": "string", "maxLength": 200 },
         "assignedDriver": { "type": "string", "maxLength": 200 },
         "assignedDriverEmployeeId": { "type": "string", "maxLength": 64 },
-        "stageLogs": { "type": "array" },
         "taskConfirmations": { "type": "object" },
-        "closedAt": { "type": "string", "maxLength": 64 },
+        "stageLogs": { "type": "array" },
         "cancelledAt": { "type": "string", "maxLength": 64 },
         "cancelledBy": { "type": "string", "maxLength": 200 },
-        "cancelReason": { "type": "string", "maxLength": 500 }
+        "cancelReason": { "type": "string", "maxLength": 500 },
+        "previousStatus": {
+          "type": "string",
+          "enum": ["pending", "in_progress", "approved", "completed", "rejected", "cancelled"]
+        },
+        "previousWorkflowStage": {
+          "type": "string",
+          "enum": [
+            "ticket_raised",
+            "handed_over_to_origin_facilitating",
+            "driver_assigned",
+            "handed_over_by_facilitating_to_driver",
+            "collected_by_driver",
+            "dropoff_facilitating",
+            "pod_pending",
+            "closed"
+          ]
+        }
       },
       "required": ["id", "ticketNumber", "origin", "destination", "cartons", "status", "createdAt", "createdBy"]
     },
@@ -58,6 +99,19 @@
           "type": "string",
           "enum": ["all_involved", "admin", "origin", "origin_fac", "driver", "dest_fac", "destination"]
         },
+        "recipientRole": {
+          "type": "string",
+          "enum": ["admin", "manager", "operator", "driver", "store_manager"]
+        },
+        "recipientLocation": { "type": "string", "maxLength": 200 },
+        "recipientDestination": { "type": "string", "maxLength": 200 },
+        "recipientStore": { "type": "string", "maxLength": 200 },
+        "recipientOriginFacStore": { "type": "string", "maxLength": 200 },
+        "recipientDestFacStore": { "type": "string", "maxLength": 200 },
+        "recipientDriver": { "type": "string", "maxLength": 200 },
+        "recipientDriverEmployeeId": { "type": "string", "maxLength": 64 },
+        "recipientEmployeeId": { "type": "string", "maxLength": 64 },
+        "recipientUserName": { "type": "string", "maxLength": 200 },
         "createdAt": { "type": "string", "maxLength": 80 },
         "createdAtIso": { "type": "string", "maxLength": 64 },
         "read": { "type": "boolean" }
