@@ -54,6 +54,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [isUpdatingPwd, setIsUpdatingPwd] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -68,6 +69,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setShowConfirm(false);
       setErrorMsg('');
       setSuccessMsg('');
+      setIsUpdatingPwd(false);
     }
   }, [isOpen, session.email, session.mobile]);
 
@@ -133,8 +135,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setSuccessMsg('');
     }, 2500);
   };
-
-  const [isUpdatingPwd, setIsUpdatingPwd] = useState(false);
 
   const handleResetPasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
