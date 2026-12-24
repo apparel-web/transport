@@ -1,0 +1,157 @@
+{
+  "entities": {
+    "Ticket": {
+      "title": "MovementTicket",
+      "description": "Operational logistics movement ticket with workflow stage, driver assignment, confirmations, and compact step logs.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ticketNumber": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "^[A-Z0-9_\\-]+$" },
+        "origin": { "type": "string", "maxLength": 200 },
+        "destination": { "type": "string", "maxLength": 200 },
+        "store": { "type": "string", "maxLength": 200 },
+        "cartons": { "type": "number" },
+        "properlyPacked": { "type": "boolean" },
+        "properlyMarked": { "type": "boolean" },
+        "remarks": { "type": "string", "maxLength": 1000 },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "in_progress", "approved", "completed", "rejected", "cancelled"]
+        },
+        "workflowStage": {
+          "type": "string",
+          "enum": [
+            "ticket_raised",
+            "handed_over_to_origin_facilitating",
+            "driver_assigned",
+            "handed_over_by_facilitating_to_driver",
+            "collected_by_driver",
+            "dropoff_facilitating",
+            "pod_pending",
+            "closed"
+          ]
+        },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdBy": { "type": "string", "maxLength": 200 },
+        "assignedDriver": { "type": "string", "maxLength": 200 },
+        "assignedDriverEmployeeId": { "type": "string", "maxLength": 64 },
+        "stageLogs": { "type": "array" },
+        "taskConfirmations": { "type": "object" },
+        "closedAt": { "type": "string", "maxLength": 64 },
+        "cancelledAt": { "type": "string", "maxLength": 64 },
+        "cancelledBy": { "type": "string", "maxLength": 200 },
+        "cancelReason": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["id", "ticketNumber", "origin", "destination", "cartons", "status", "createdAt", "createdBy"]
+    },
+    "Notification": {
+      "title": "NotificationItem",
+      "description": "Real-time operational alert targeted to Admin, Origin, Driver, Facilitating Stores, or Final Destination.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ticketId": { "type": "string", "maxLength": 128 },
+        "ticketNumber": { "type": "string", "maxLength": 40 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 250 },
+        "message": { "type": "string", "maxLength": 600 },
+        "recipientTarget": {
+          "type": "string",
+          "enum": ["all_involved", "admin", "origin", "origin_fac", "driver", "dest_fac", "destination"]
+        },
+        "createdAt": { "type": "string", "maxLength": 80 },
+        "createdAtIso": { "type": "string", "maxLength": 64 },
+        "read": { "type": "boolean" }
+      },
+      "required": ["id", "title", "message", "createdAt", "read"]
+    },
+    "SettingsMeta": {
+      "title": "SettingsMeta",
+      "description": "Single lightweight manifest document storing version timestamps, counts, and optional import sheet URLs to avoid unnecessary Firestore reads.",
+      "type": "object",
+      "properties": {
+        "publicSheetUrl": { "type": "string", "maxLength": 600 },
+        "usersSheetUrl": { "type": "string", "maxLength": 600 },
+        "storesTab": { "type": "string", "maxLength": 120 },
+        "usersTab": { "type": "string", "maxLength": 120 },
+        "storesUpdatedAt": { "type": "string", "maxLength": 64 },
+        "locationsUpdatedAt": { "type": "string", "maxLength": 64 },
+        "usersUpdatedAt": { "type": "string", "maxLength": 64 },
+        "usersChunks": { "type": "number" },
+        "storesCount": { "type": "number" },
+        "locationsCount": { "type": "number" },
+        "usersCount": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["updatedAt"]
+    },
+    "MasterCache": {
+      "title": "MasterCache",
+      "description": "Packed single-document cache for active stores, locations, or chunked non-password employee roster (users_roster_0..9) for 99% lower read/write counts.",
+      "type": "object",
+      "properties": {
+        "items": { "type": "array" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["items", "updatedAt"]
+    },
+    "RosterUser": {
+      "title": "RosterUser",
+      "description": "Legacy per-user roster document (read-only migration fallback, passwords excluded).",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "maxLength": 100 },
+        "fullName": { "type": "string", "maxLength": 200 },
+        "email": { "type": "string", "maxLength": 200 },
+        "mobile": { "type": "string", "maxLength": 64 },
+        "designation": { "type": "string", "maxLength": 200 },
+        "userType": {
+          "type": "string",
+          "enum": ["admin", "manager", "operator", "driver", "store_manager"]
+        },
+        "userTypeLabel": { "type": "string", "maxLength": 120 },
+        "location": { "type": "string", "maxLength": 200 },
+        "store": { "type": "string", "maxLength": 200 },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["employeeId", "fullName", "userType", "isActive"]
+    },
+    "UserCredential": {
+      "title": "UserCredential",
+      "description": "Per-employee salted SHA-256 password hash, first-time reset state, and persistent contact overrides stored in Firestore so permanent passwords persist across all devices.",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "passwordHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "passwordSalt": { "type": "string", "minLength": 8, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "passwordChanged": { "type": "boolean" },
+        "email": { "type": "string", "maxLength": 200 },
+        "mobile": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["employeeId", "passwordHash", "passwordSalt", "passwordChanged", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/Ticket" },
+      "description": "Primary collection storing movement tickets, task confirmations, and compact step logs (live limit 200 + cursor pagination)."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Primary collection storing real-time operational notifications (live limit 80)."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/MasterCache" },
+      "description": "Single-read manifest (meta), optional sheet URLs (sheets), packed stores (stores), packed locations (locations), and chunked employee roster (users_roster_0..9)."
+    },
+    "/user_credentials/{employeeId}": {
+      "schema": { "$ref": "#/entities/UserCredential" },
+      "description": "Per-employee permanent salted password hashes and self-updated contacts (single-doc get by Employee ID; list disabled)."
+    },
+    "/users_roster/{employeeId}": {
+      "schema": { "$ref": "#/entities/RosterUser" },
+      "description": "Legacy per-user roster collection retained strictly for one-time migration read fallback."
+    }
+  }
+}

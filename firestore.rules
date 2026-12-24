@@ -1,0 +1,328 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptBool(data, key) {
+      return !(key in data) || (data[key] is bool);
+    }
+
+    function isOptCount(data, key, maxVal) {
+      return !(key in data) || (data[key] is number && data[key] >= 0 && data[key] <= maxVal);
+    }
+
+    function isValidTicketStatus(status) {
+      return status in ['pending', 'in_progress', 'approved', 'completed', 'rejected', 'cancelled'];
+    }
+
+    function isValidWorkflowStage(stage) {
+      return stage in [
+        'ticket_raised',
+        'handed_over_to_origin_facilitating',
+        'driver_assigned',
+        'handed_over_by_facilitating_to_driver',
+        'collected_by_driver',
+        'dropoff_facilitating',
+        'pod_pending',
+        'closed'
+      ];
+    }
+
+    function isValidTicket(data) {
+      let allowedKeys = [
+        'id',
+        'ticketNumber',
+        'origin',
+        'destination',
+        'store',
+        'useFacilitatingStore',
+        'useOriginFacilitating',
+        'originFacilitatingStore',
+        'originFacilitatingContactMobile',
+        'originFacilitatingContactEmail',
+        'originHandover',
+        'useDestFacilitating',
+        'destFacilitatingStore',
+        'destFacilitatingContactMobile',
+        'destFacilitatingContactEmail',
+        'destHandover',
+        'workflowStage',
+        'closedAt',
+        'cartons',
+        'properlyPacked',
+        'properlyMarked',
+        'remarks',
+        'status',
+        'createdAt',
+        'createdBy',
+        'createdByEmployeeId',
+        'createdByDesignation',
+        'createdByMobile',
+        'originEmployee',
+        'destinationEmployee',
+        'contactEmail',
+        'contactMobile',
+        'originContactMobile',
+        'originContactEmail',
+        'destinationContactMobile',
+        'destinationContactEmail',
+        'storeContactMobile',
+        'storeContactEmail',
+        'assignedDriver',
+        'assignedDriverEmployeeId',
+        'taskConfirmations',
+        'stageLogs',
+        'cancelledAt',
+        'cancelledBy',
+        'cancelReason',
+        'previousStatus',
+        'previousWorkflowStage'
+      ];
+      return data.keys().hasAll(['id', 'ticketNumber', 'origin', 'destination', 'cartons', 'status', 'createdAt', 'createdBy'])
+        && data.keys().hasOnly(allowedKeys)
+        && data.id is string && isValidId(data.id)
+        && data.ticketNumber is string && data.ticketNumber.size() >= 1 && data.ticketNumber.size() <= 40 && data.ticketNumber.matches('^[A-Z0-9_\\-]+$')
+        && data.origin is string && data.origin.size() <= 200
+        && data.destination is string && data.destination.size() <= 200
+        && isOptString(data, 'store', 200)
+        && data.cartons is number && data.cartons >= 0 && data.cartons <= 1000000
+        && data.status is string && isValidTicketStatus(data.status)
+        && (!('workflowStage' in data) || (data.workflowStage is string && isValidWorkflowStage(data.workflowStage)))
+        && (!('previousStatus' in data) || (data.previousStatus is string && isValidTicketStatus(data.previousStatus)))
+        && (!('previousWorkflowStage' in data) || (data.previousWorkflowStage is string && isValidWorkflowStage(data.previousWorkflowStage)))
+        && isOptBool(data, 'properlyPacked')
+        && isOptBool(data, 'properlyMarked')
+        && isOptBool(data, 'useFacilitatingStore')
+        && isOptBool(data, 'useOriginFacilitating')
+        && isOptBool(data, 'useDestFacilitating')
+        && isOptString(data, 'originFacilitatingStore', 200)
+        && isOptString(data, 'originFacilitatingContactMobile', 64)
+        && isOptString(data, 'originFacilitatingContactEmail', 200)
+        && isOptString(data, 'destFacilitatingStore', 200)
+        && isOptString(data, 'destFacilitatingContactMobile', 64)
+        && isOptString(data, 'destFacilitatingContactEmail', 200)
+        && isOptString(data, 'remarks', 1000)
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.createdBy is string && data.createdBy.size() <= 200
+        && isOptString(data, 'createdByEmployeeId', 64)
+        && isOptString(data, 'createdByDesignation', 200)
+        && isOptString(data, 'createdByMobile', 64)
+        && isOptString(data, 'closedAt', 64)
+        && isOptString(data, 'contactEmail', 200)
+        && isOptString(data, 'contactMobile', 64)
+        && isOptString(data, 'originContactMobile', 64)
+        && isOptString(data, 'originContactEmail', 200)
+        && isOptString(data, 'destinationContactMobile', 64)
+        && isOptString(data, 'destinationContactEmail', 200)
+        && isOptString(data, 'storeContactMobile', 64)
+        && isOptString(data, 'storeContactEmail', 200)
+        && isOptString(data, 'assignedDriver', 200)
+        && isOptString(data, 'assignedDriverEmployeeId', 64)
+        && isOptString(data, 'cancelledAt', 64)
+        && isOptString(data, 'cancelledBy', 200)
+        && isOptString(data, 'cancelReason', 500)
+        && (!('originHandover' in data) || data.originHandover is map)
+        && (!('destHandover' in data) || data.destHandover is map)
+        && (!('originEmployee' in data) || data.originEmployee is map)
+        && (!('destinationEmployee' in data) || data.destinationEmployee is map)
+        && (!('taskConfirmations' in data) || data.taskConfirmations is map)
+        && (!('stageLogs' in data) || (data.stageLogs is list && data.stageLogs.size() <= 60 && (data.stageLogs.size() == 0 || data.stageLogs[0] is map)));
+    }
+
+    function isValidNotification(data) {
+      let allowedKeys = [
+        'id',
+        'ticketId',
+        'ticketNumber',
+        'title',
+        'message',
+        'recipientTarget',
+        'recipientRole',
+        'recipientLocation',
+        'recipientDestination',
+        'recipientStore',
+        'recipientOriginFacStore',
+        'recipientDestFacStore',
+        'recipientDriver',
+        'recipientDriverEmployeeId',
+        'recipientEmployeeId',
+        'recipientUserName',
+        'createdAt',
+        'createdAtIso',
+        'read'
+      ];
+      return data.keys().hasAll(['id', 'title', 'message', 'createdAt', 'read'])
+        && data.keys().hasOnly(allowedKeys)
+        && data.id is string && isValidId(data.id)
+        && isOptString(data, 'ticketId', 128)
+        && isOptString(data, 'ticketNumber', 40)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 250
+        && data.message is string && data.message.size() <= 600
+        && (!('recipientTarget' in data) || (data.recipientTarget in ['all_involved', 'admin', 'origin', 'origin_fac', 'driver', 'dest_fac', 'destination']))
+        && (!('recipientRole' in data) || (data.recipientRole in ['admin', 'manager', 'operator', 'driver', 'store_manager']))
+        && isOptString(data, 'recipientLocation', 200)
+        && isOptString(data, 'recipientDestination', 200)
+        && isOptString(data, 'recipientStore', 200)
+        && isOptString(data, 'recipientOriginFacStore', 200)
+        && isOptString(data, 'recipientDestFacStore', 200)
+        && isOptString(data, 'recipientDriver', 200)
+        && isOptString(data, 'recipientDriverEmployeeId', 64)
+        && isOptString(data, 'recipientEmployeeId', 64)
+        && isOptString(data, 'recipientUserName', 200)
+        && data.createdAt is string && data.createdAt.size() <= 80
+        && isOptString(data, 'createdAtIso', 64)
+        && data.read is bool;
+    }
+
+    function isValidSettingsMeta(data) {
+      let allowedKeys = [
+        'publicSheetUrl',
+        'usersSheetUrl',
+        'storesTab',
+        'usersTab',
+        'storesUpdatedAt',
+        'locationsUpdatedAt',
+        'usersUpdatedAt',
+        'usersChunks',
+        'storesCount',
+        'locationsCount',
+        'usersCount',
+        'updatedAt'
+      ];
+      return data.keys().hasAll(['updatedAt'])
+        && data.keys().hasOnly(allowedKeys)
+        && isOptString(data, 'publicSheetUrl', 600)
+        && isOptString(data, 'usersSheetUrl', 600)
+        && isOptString(data, 'storesTab', 120)
+        && isOptString(data, 'usersTab', 120)
+        && isOptString(data, 'storesUpdatedAt', 64)
+        && isOptString(data, 'locationsUpdatedAt', 64)
+        && isOptString(data, 'usersUpdatedAt', 64)
+        && isOptCount(data, 'usersChunks', 10)
+        && isOptCount(data, 'storesCount', 2000)
+        && isOptCount(data, 'locationsCount', 2000)
+        && isOptCount(data, 'usersCount', 5000)
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidSheetsSettings(data) {
+      return data.keys().hasAll(['updatedAt'])
+        && data.keys().hasOnly(['publicSheetUrl', 'usersSheetUrl', 'storesTab', 'usersTab', 'updatedAt'])
+        && isOptString(data, 'publicSheetUrl', 600)
+        && isOptString(data, 'usersSheetUrl', 600)
+        && isOptString(data, 'storesTab', 120)
+        && isOptString(data, 'usersTab', 120)
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidMasterCache(data) {
+      return data.keys().hasAll(['items', 'updatedAt'])
+        && data.keys().hasOnly(['items', 'updatedAt'])
+        && data.items is list && data.items.size() <= 1000
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isRosterChunkId(id) {
+      return id.matches('^users_roster_[0-9]$');
+    }
+
+    function isValidUserCredential(data) {
+      let allowedKeys = [
+        'employeeId',
+        'passwordHash',
+        'passwordSalt',
+        'passwordChanged',
+        'email',
+        'mobile',
+        'updatedAt'
+      ];
+      return data.keys().hasAll(['employeeId', 'passwordHash', 'passwordSalt', 'passwordChanged', 'updatedAt'])
+        && data.keys().hasOnly(allowedKeys)
+        && data.employeeId is string && isValidId(data.employeeId) && data.employeeId.size() <= 64
+        && data.passwordHash is string && data.passwordHash.size() == 64 && data.passwordHash.matches('^[a-f0-9]{64}$')
+        && data.passwordSalt is string && data.passwordSalt.size() >= 8 && data.passwordSalt.size() <= 64 && data.passwordSalt.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.passwordChanged is bool
+        && isOptString(data, 'email', 200)
+        && isOptString(data, 'mobile', 64)
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    // Operational Tickets (Employee-ID portal, no Google login popup required for Drivers/Stores)
+    match /tickets/{ticketId} {
+      allow list: if request.query.limit <= 250;
+      allow get: if isValidId(ticketId);
+      allow create: if isValidId(ticketId) && isValidTicket(incoming()) && incoming().id == ticketId;
+      allow update: if isValidId(ticketId)
+        && isValidTicket(incoming())
+        && incoming().id == existing().id
+        && incoming().ticketNumber == existing().ticketNumber
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(ticketId);
+    }
+
+    // Real-time Notifications
+    match /notifications/{notificationId} {
+      allow list: if request.query.limit <= 120;
+      allow get: if isValidId(notificationId);
+      allow create: if isValidId(notificationId) && isValidNotification(incoming()) && incoming().id == notificationId;
+      allow update: if isValidId(notificationId)
+        && isValidNotification(incoming())
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isValidId(notificationId);
+    }
+
+    // Single-read manifest (meta), optional sheets URLs, packed stores, packed locations, and chunked users roster
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && (
+        settingId in ['meta', 'sheets', 'locations', 'stores'] ||
+        isRosterChunkId(settingId)
+      );
+      allow create, update: if isValidId(settingId) && (
+        (settingId == 'meta' && isValidSettingsMeta(incoming())) ||
+        (settingId == 'sheets' && isValidSheetsSettings(incoming())) ||
+        ((settingId in ['locations', 'stores'] || isRosterChunkId(settingId)) && isValidMasterCache(incoming()))
+      );
+    }
+
+    // Per-employee salted password hash and persistent profile contacts (single-doc get only, list forbidden)
+    match /user_credentials/{employeeId} {
+      allow list: if false;
+      allow get: if isValidId(employeeId);
+      allow create: if isValidId(employeeId) && isValidUserCredential(incoming()) && incoming().employeeId == employeeId;
+      allow update: if isValidId(employeeId) && isValidUserCredential(incoming()) && incoming().employeeId == existing().employeeId;
+      allow delete: if isValidId(employeeId);
+    }
+
+    // Legacy per-user roster collection (read-only migration fallback, never written by updated app)
+    match /users_roster/{employeeId} {
+      allow list: if request.query.limit <= 1000;
+      allow get: if isValidId(employeeId);
+    }
+
+    // Startup connection check document
+    match /test/connection {
+      allow get: if true;
+    }
+  }
+}
